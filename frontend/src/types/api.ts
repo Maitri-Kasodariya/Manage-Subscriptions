@@ -1,0 +1,53 @@
+export type HealthResponse = {
+  status: string;
+  database: string;
+};
+
+export type PaginatedResponse<T> = {
+  items: T[];
+  total: number;
+  skip: number;
+  limit: number | null;
+};
+
+export type ExcelPreviewRow = Record<string, string | number | boolean | null>;
+
+export type ExcelPreviewResponse = {
+  filename: string;
+  columns: string[];
+  rows: ExcelPreviewRow[];
+  total_rows: number;
+  preview_rows: number;
+};
+
+export type Center = {
+  Center?: string;
+  Remarks3?: string | null;
+  DeliveredAt?: string | null;
+  DeliveredFrom?: string | null;
+  Transport?: string | null;
+  CoordinatorName?: string | null;
+  CoordinatorMobNo?: string | null;
+  CoordinatorEmail?: string | null;
+};
+
+export type Subscription = {
+  Subscription_No?: string;
+  Receipt_No?: string | null;
+  Subscription_Type?: string | null;
+  Language?: string | null;
+  Title?: string | null;
+  FName?: string | null;
+  MName?: string | null;
+  LName?: string | null;
+  Center?: string | null;
+  City?: string | null;
+  State?: string | null;
+  Country?: string | null;
+  Pin?: string | null;
+  MobileNo?: string | null;
+  Sub_StartDate?: string | null;
+  Sub_ExpDate?: string | null;
+  ACC?: string | null;
+  SubStopStatus?: string | null;
+};
