@@ -31,13 +31,11 @@ def dataframe_preview(df: pd.DataFrame) -> list[dict[str, Any]]:
     return preview_rows
 
 
-@router.post("/preview")
-async def preview_import(file: UploadFile = File(...)) -> dict[str, Any]:
+def read_excel_file(file: UploadFile, content: bytes) -> pd.DataFrame:
     extension = Path(file.filename or "").suffix.lower()
     if extension not in ALLOWED_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Only .xlsx and .xls files are supported")
 
-    content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
@@ -45,6 +43,15 @@ async def preview_import(file: UploadFile = File(...)) -> dict[str, Any]:
         df = pd.read_excel(BytesIO(content))
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Unable to read Excel file: {exc}") from exc
+
+    df.columns = [str(column) for column in df.columns.tolist()]
+    return df
+
+
+@router.post("/preview")
+async def preview_import(file: UploadFile = File(...)) -> dict[str, Any]:
+    content = await file.read()
+    df = read_excel_file(file, content)
 
     return {
         "filename": file.filename,
