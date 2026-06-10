@@ -3,6 +3,7 @@ import type {
   Center,
   ExcelPreviewResponse,
   HealthResponse,
+  ImportValidationResponse,
   PaginatedResponse,
   Subscription,
 } from '../types/api';
@@ -58,6 +59,19 @@ export async function uploadImportPreview(file: File) {
   formData.append('file', file);
 
   const response = await api.post<ExcelPreviewResponse>('/imports/preview', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return response.data;
+}
+
+export async function validateImportRows(file: File, mapping: Record<string, string>) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('mapping', JSON.stringify(mapping));
+
+  const response = await api.post<ImportValidationResponse>('/imports/validate', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },

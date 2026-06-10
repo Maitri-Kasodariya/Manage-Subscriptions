@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import AppLayout, { type AppPage } from './layouts/AppLayout';
 import Centers from './pages/Centers';
 import Dashboard from './pages/Dashboard';
@@ -8,6 +8,16 @@ import Subscriptions from './pages/Subscriptions';
 
 export default function App() {
   const [activePage, setActivePage] = useState<AppPage>('dashboard');
+
+  useEffect(() => {
+    function handleNavigate(event: Event) {
+      const page = (event as CustomEvent<AppPage>).detail;
+      setActivePage(page);
+    }
+
+    window.addEventListener('app:navigate', handleNavigate);
+    return () => window.removeEventListener('app:navigate', handleNavigate);
+  }, []);
 
   function renderPage() {
     switch (activePage) {

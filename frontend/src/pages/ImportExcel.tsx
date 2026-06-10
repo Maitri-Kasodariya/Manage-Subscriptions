@@ -28,7 +28,8 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { uploadImportPreview } from '../services/api';
+import { uploadImportPreview, validateImportRows } from '../services/api';
+import { saveLatestImportValidation } from '../services/importValidationStore';
 import type { ExcelPreviewResponse } from '../types/api';
 
 type Mapping = Record<string, string>;
@@ -81,8 +82,24 @@ const subscriptionFields = [
   'DataVerificationDate',
 ];
 
-const importantFields = ['Subscription_No', 'ACC', 'FName', 'MName', 'LName', 'Center', 'Language', 'Subscription_Type', 'Address', 'Sub_StartDate', 'Sub_ExpDate'];
-const requiredFields = ['FName', 'Center', 'ACC', 'Language', 'Subscription_Type'];
+const requiredFields = [
+  'Receipt_No',
+  'Subscription_Type',
+  'Language',
+  'Title',
+  'FName',
+  'LName',
+  'Center',
+  'City',
+  'State',
+  'Country',
+  'Pin',
+  'Contact_Person',
+  'Booked_at_center',
+  'Subscription_No_of_year',
+  'ACC',
+];
+const importantFields = [...requiredFields, 'Subscription_No', 'MName', 'Address', 'Sub_StartDate', 'Sub_ExpDate'];
 
 const fieldAliases: Record<string, string[]> = {
   Subscription_No: ['subscription no', 'subscription number', 'sub no', 'sub number', 'id'],
@@ -99,7 +116,7 @@ const fieldAliases: Record<string, string[]> = {
   State: ['state'],
   Country: ['country'],
   Pin: ['pin', 'pincode', 'postal code', 'zip'],
-  Contact_Person: ['contact person'],
+  Contact_Person: ['contact person', 'contact1', 'contact 1', 'contact no 1', 'contact number 1'],
   PhoneNo: ['phone', 'phone no', 'phone number'],
   MobileNo: ['mobile', 'mobile no', 'mobile number'],
   Sub_StartDate: ['start date', 'subscription start date', 'sub start date', 'from date'],
@@ -153,6 +170,8 @@ export default function ImportExcel() {
   const [preview, setPreview] = useState<ExcelPreviewResponse | null>(null);
   const [mapping, setMapping] = useState<Mapping>({});
   const [loading, setLoading] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [validationMessage, setValidationMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function handleFileChange(fileList: FileList | null) {
@@ -160,6 +179,7 @@ export default function ImportExcel() {
     setSelectedFile(file);
     setPreview(null);
     setMapping({});
+    setValidationMessage(null);
     setError(null);
   }
 
@@ -176,6 +196,7 @@ export default function ImportExcel() {
       const response = await uploadImportPreview(selectedFile);
       setPreview(response);
       setMapping(autoMapColumns(response.columns));
+      setValidationMessage(null);
     } catch (err) {
       setPreview(null);
       setMapping({});
@@ -192,6 +213,38 @@ export default function ImportExcel() {
     }));
   }
 
+  async function handleValidate() {
+    if (!selectedFile || !preview) {
+      setError('Preview an Excel file before validation.');
+      return;
+    }
+
+    if (missingRequiredFields.length > 0) {
+      setError(`Map required fields before validation: ${missingRequiredFields.join(', ')}`);
+      return;
+    }
+
+    setValidating(true);
+    setError(null);
+    setValidationMessage(null);
+
+    try {
+      const response = await validateImportRows(selectedFile, mapping);
+      saveLatestImportValidation(response);
+      setValidationMessage(
+        `Validation complete: ${response.summary.review_required_rows} review required, ${response.summary.new_rows} new, ${response.summary.renewal_rows} renewal.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to validate Excel rows');
+    } finally {
+      setValidating(false);
+    }
+  }
+
+  function openReviewErrors() {
+    window.dispatchEvent(new CustomEvent('app:navigate', { detail: 'review-errors' }));
+  }
+
   const mappedCount = Object.values(mapping).filter(Boolean).length;
   const missingRequiredFields = requiredFields.filter((field) => !mapping[field]);
   const orderedFields = [...importantFields, ...subscriptionFields.filter((field) => !importantFields.includes(field))];
@@ -202,14 +255,25 @@ export default function ImportExcel() {
         title="Import Excel"
         subtitle="Preview uploaded Excel files before any database import."
         actions={
-          <Button
-            startIcon={<CloudUploadIcon />}
-            variant="contained"
-            onClick={handlePreview}
-            disabled={!selectedFile || loading}
-          >
-            Preview
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              startIcon={<CloudUploadIcon />}
+              variant="contained"
+              onClick={handlePreview}
+              disabled={!selectedFile || loading}
+            >
+              Preview
+            </Button>
+            {preview && (
+              <Button
+                variant="outlined"
+                onClick={handleValidate}
+                disabled={validating || missingRequiredFields.length > 0}
+              >
+                Validate Rows
+              </Button>
+            )}
+          </Stack>
         }
       />
 
@@ -228,8 +292,20 @@ export default function ImportExcel() {
         </Stack>
       </Paper>
 
-      {loading && <LinearProgress />}
+      {(loading || validating) && <LinearProgress />}
       {error && <Alert severity="warning">{error}</Alert>}
+      {validationMessage && (
+        <Alert
+          severity="success"
+          action={
+            <Button color="inherit" size="small" onClick={openReviewErrors}>
+              Open Review Errors
+            </Button>
+          }
+        >
+          {validationMessage}
+        </Alert>
+      )}
 
       {preview && (
         <>
