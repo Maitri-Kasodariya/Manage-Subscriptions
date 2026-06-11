@@ -22,7 +22,6 @@ REQUIRED_FIELDS = [
     "State",
     "Country",
     "Pin",
-    "Contact_Person",
     "Booked_at_center",
     "Subscription_No_of_year",
     "ACC",
@@ -31,13 +30,13 @@ REQUIRED_FIELDS = [
 CHECKS_FOLLOWED = [
     "Receipt No is required; if blank, it is auto-filled as 0 and row is marked Review Required.",
     "Subscription Type must be NEW or RENEWAL.",
-    "Subscription No must be blank for NEW rows.",
     "Subscription No must be present for RENEWAL rows.",
+    "Renewal rows must have a Subscription No that already exists in the subscriptions table.",
     "Account No must be present for every row.",
     "Subscription no of year must be 1, 2, or 3.",
     "Language must be HINDI, ENGLISH, GUJRATI, or MARATHI.",
-    "Required fields checked: Receipt No, Subscription Type, Language, Title, First Name, Last Name, Center, City, State, Country, Pin, Contact 1, Booked At Center, Subscription No Of Year.",
-    "Text values are cleaned by trimming spaces and converting to capital letters.",
+    "Required fields checked: Receipt No, Subscription Type, Language, Title, First Name, Last Name, Center, City, State, Country, Pin, Booked At Center, Subscription No Of Year.",
+    "Text values are trimmed only; lowercase text is reported for review and is not auto-converted.",
     "Rows are classified as Review Required, New, or Renewal. No database insert/update is performed.",
 ]
 
@@ -100,10 +99,12 @@ def validate_import_rows(df: pd.DataFrame, mapping: dict[str, str]) -> Validatio
             if pd.isna(raw_value):
                 cleaned_data[field] = None
             elif isinstance(raw_value, str):
-                cleaned_value = raw_value.strip().upper()
+                cleaned_value = raw_value.strip()
                 cleaned_data[field] = cleaned_value
                 if raw_value != cleaned_value:
-                    observations.append(f"{field} converted to capital letters")
+                    observations.append(f"{field} had extra spaces trimmed")
+                if cleaned_value != cleaned_value.upper():
+                    observations.append(f"{field} should be written in capital letters")
             else:
                 cleaned_data[field] = clean_cell_value(raw_value)
 
@@ -129,9 +130,6 @@ def validate_import_rows(df: pd.DataFrame, mapping: dict[str, str]) -> Validatio
 
         if subscription_type and subscription_type not in ALLOWED_SUBSCRIPTION_TYPES:
             errors.append("Subscription Type must be NEW or RENEWAL")
-
-        if subscription_type == "NEW" and subscription_no:
-            errors.append("Subscription No must be empty for NEW rows")
 
         if subscription_type == "RENEWAL" and not subscription_no:
             errors.append("Subscription No is required for RENEWAL rows")

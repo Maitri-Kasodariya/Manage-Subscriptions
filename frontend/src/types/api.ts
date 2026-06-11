@@ -44,6 +44,33 @@ export type ImportValidationResponse = {
   checks_followed: string[];
 };
 
+export type ImportCommitRow = {
+  row_number: number;
+  status: 'New' | 'Renewal';
+  values: ExcelPreviewRow;
+};
+
+export type ImportCommitResult = {
+  row_number: number | null;
+  status: 'success' | 'failed';
+  action: 'created' | 'updated' | null;
+  error: string | null;
+};
+
+export type ImportCommitResponse = {
+  summary: {
+    requested_rows: number;
+    success_count: number;
+    failed_count: number;
+  };
+  results: ImportCommitResult[];
+};
+
+export type SubscriptionExistsResponse = {
+  subscription_no: string;
+  exists: boolean;
+};
+
 export type Center = {
   Center?: string;
   Remarks3?: string | null;

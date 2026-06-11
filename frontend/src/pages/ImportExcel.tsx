@@ -94,7 +94,6 @@ const requiredFields = [
   'State',
   'Country',
   'Pin',
-  'Contact_Person',
   'Booked_at_center',
   'Subscription_No_of_year',
   'ACC',

@@ -2,10 +2,13 @@ import axios from 'axios';
 import type {
   Center,
   ExcelPreviewResponse,
+  ImportCommitResponse,
+  ImportCommitRow,
   HealthResponse,
   ImportValidationResponse,
   PaginatedResponse,
   Subscription,
+  SubscriptionExistsResponse,
 } from '../types/api';
 
 export const api = axios.create({
@@ -76,5 +79,17 @@ export async function validateImportRows(file: File, mapping: Record<string, str
       'Content-Type': 'multipart/form-data',
     },
   });
+  return response.data;
+}
+
+export async function commitImportRows(rows: ImportCommitRow[]) {
+  const response = await api.post<ImportCommitResponse>('/imports/commit', { rows });
+  return response.data;
+}
+
+export async function checkSubscriptionExists(subscriptionNo: string) {
+  const response = await api.get<SubscriptionExistsResponse>(
+    `/imports/subscriptions/${encodeURIComponent(subscriptionNo)}/exists`,
+  );
   return response.data;
 }
