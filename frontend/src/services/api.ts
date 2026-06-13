@@ -116,6 +116,20 @@ export async function createCenter(payload: CenterCreate) {
   return response.data;
 }
 
+export async function getCenter(id: string) {
+  const response = await api.get<Center>(`/centers/${encodeURIComponent(id)}`);
+  return response.data;
+}
+
+export async function updateCenter(id: string, payload: Partial<CenterCreate>) {
+  const response = await api.put<Center>(`/centers/${encodeURIComponent(id)}`, payload);
+  return response.data;
+}
+
+export async function deleteCenter(id: string) {
+  await api.delete(`/centers/${encodeURIComponent(id)}`);
+}
+
 export async function getSubscription(id: string) {
   const response = await api.get<Subscription>(`/subscriptions/${encodeURIComponent(id)}`);
   return response.data;
@@ -124,6 +138,15 @@ export async function getSubscription(id: string) {
 export async function createSubscription(payload: SubscriptionCreate) {
   const response = await api.post<Subscription>('/subscriptions', payload);
   return response.data;
+}
+
+export async function updateSubscription(id: string, payload: Partial<SubscriptionCreate>) {
+  const response = await api.put<Subscription>(`/subscriptions/${encodeURIComponent(id)}`, payload);
+  return response.data;
+}
+
+export async function deleteSubscription(id: string) {
+  await api.delete(`/subscriptions/${encodeURIComponent(id)}`);
 }
 
 export async function uploadImportPreview(file: File) {
