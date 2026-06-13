@@ -19,7 +19,15 @@ import {
 } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 
-export type AppPage = 'dashboard' | 'centers' | 'subscriptions' | 'import-excel' | 'renewal-import' | 'review-errors';
+export type AppPage =
+  | 'dashboard'
+  | 'centers'
+  | 'subscriptions'
+  | 'import-excel'
+  | 'renewal-import'
+  | 'review-errors'
+  | 'create-center'
+  | 'create-subscription';
 
 type NavigationItem = {
   id: AppPage;
@@ -37,6 +45,17 @@ const navigationItems: NavigationItem[] = [
   { id: 'renewal-import', label: 'Renewal Import', icon: <CompareArrowsIcon /> },
   { id: 'review-errors', label: 'Review Errors', icon: <ErrorOutlineIcon /> },
 ];
+
+const pageLabels: Record<AppPage, string> = {
+  dashboard: 'Dashboard',
+  centers: 'Centers',
+  subscriptions: 'Subscriptions',
+  'import-excel': 'Import Excel',
+  'renewal-import': 'Renewal Import',
+  'review-errors': 'Review Errors',
+  'create-center': 'Create Center',
+  'create-subscription': 'Create Subscription',
+};
 
 type AppLayoutProps = {
   activePage: AppPage;
@@ -111,7 +130,7 @@ export default function AppLayout({ activePage, children, onNavigate }: AppLayou
             <MenuIcon />
           </IconButton>
           <Typography variant="h6" component="h1">
-            {navigationItems.find((item) => item.id === activePage)?.label}
+            {pageLabels[activePage]}
           </Typography>
         </Toolbar>
       </AppBar>

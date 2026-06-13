@@ -3,11 +3,12 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from rapidfuzz import fuzz
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.center import Center
-from app.schemas.center import CenterListResponse, CenterRead
+from app.schemas.center import CenterCreate, CenterListResponse, CenterRead
 
 
 router = APIRouter(prefix="/centers", tags=["centers"])
@@ -333,5 +334,28 @@ def get_center(id: str, db: Session = Depends(get_db)) -> Center:
 
     if center is None:
         raise HTTPException(status_code=404, detail="Center not found")
+
+    return center
+
+
+@router.post("", response_model=CenterRead, status_code=201)
+def create_center(payload: CenterCreate, db: Session = Depends(get_db)) -> Center:
+    center_id = payload.Center.strip()
+    if not center_id:
+        raise HTTPException(status_code=422, detail="Center is required")
+
+    if db.get(Center, center_id) is not None:
+        raise HTTPException(status_code=409, detail=f"Center {center_id} already exists")
+
+    center = Center(**payload.model_dump())
+    center.Center = center_id
+
+    try:
+        db.add(center)
+        db.commit()
+        db.refresh(center)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Unable to create center: {exc}") from exc
 
     return center

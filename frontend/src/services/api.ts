@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type {
   Center,
+  CenterCreate,
   ExcelImportRowsResponse,
   ExcelPreviewResponse,
   ImportCommitResponse,
@@ -9,6 +10,7 @@ import type {
   ImportValidationResponse,
   PaginatedResponse,
   Subscription,
+  SubscriptionCreate,
   SubscriptionExistsResponse,
 } from '../types/api';
 
@@ -16,6 +18,57 @@ export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000',
   timeout: 60000,
 });
+
+function formatValidationDetail(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail;
+
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (typeof item === 'object' && item !== null) {
+          const record = item as { loc?: unknown[]; msg?: unknown; type?: unknown };
+          const fieldPath = Array.isArray(record.loc)
+            ? record.loc.filter((part) => part !== 'body').join('.')
+            : '';
+          const message = typeof record.msg === 'string' ? record.msg : JSON.stringify(item);
+          return fieldPath ? `${fieldPath}: ${message}` : message;
+        }
+        return String(item);
+      })
+      .join('; ');
+  }
+
+  if (typeof detail === 'object' && detail !== null) {
+    return JSON.stringify(detail);
+  }
+
+  return null;
+}
+
+export function getApiErrorMessage(error: unknown, fallback = 'Something went wrong') {
+  if (axios.isAxiosError(error)) {
+    if (error.code === 'ECONNABORTED') {
+      return 'Request timed out. The backend or database is taking too long to respond.';
+    }
+
+    if (!error.response) {
+      return 'Cannot reach the backend server. Check that FastAPI is running at http://127.0.0.1:8000.';
+    }
+
+    const status = error.response.status;
+    const detail = formatValidationDetail((error.response.data as { detail?: unknown } | undefined)?.detail);
+
+    if (status === 409) return detail ?? 'This record already exists.';
+    if (status === 422) return detail ?? 'Some required fields are missing or invalid.';
+    if (status === 404) return detail ?? 'Record was not found.';
+    if (status >= 500) return detail ?? 'Backend error while processing the request.';
+
+    return detail ?? `Request failed with status ${status}.`;
+  }
+
+  return error instanceof Error ? error.message : fallback;
+}
 
 export async function getHealth() {
   const response = await api.get<HealthResponse>('/health');
@@ -58,8 +111,18 @@ export async function getSubscriptions(params: {
   return response.data;
 }
 
+export async function createCenter(payload: CenterCreate) {
+  const response = await api.post<Center>('/centers', payload);
+  return response.data;
+}
+
 export async function getSubscription(id: string) {
   const response = await api.get<Subscription>(`/subscriptions/${encodeURIComponent(id)}`);
+  return response.data;
+}
+
+export async function createSubscription(payload: SubscriptionCreate) {
+  const response = await api.post<Subscription>('/subscriptions', payload);
   return response.data;
 }
 

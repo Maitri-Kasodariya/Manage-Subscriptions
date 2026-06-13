@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import AppLayout, { type AppPage } from './layouts/AppLayout';
 import Centers from './pages/Centers';
+import CreateRecord from './pages/CreateRecord';
 import Dashboard from './pages/Dashboard';
 import ImportExcel from './pages/ImportExcel';
 import ReviewErrors from './pages/ReviewErrors';
@@ -8,7 +9,20 @@ import RenewalImport from './pages/RenewalImport';
 import Subscriptions from './pages/Subscriptions';
 
 export default function App() {
-  const [activePage, setActivePage] = useState<AppPage>('dashboard');
+  const [activePage, setActivePage] = useState<AppPage>(() => {
+    const page = new URLSearchParams(window.location.search).get('page') as AppPage | null;
+    const allowedPages: AppPage[] = [
+      'dashboard',
+      'centers',
+      'subscriptions',
+      'import-excel',
+      'renewal-import',
+      'review-errors',
+      'create-center',
+      'create-subscription',
+    ];
+    return page && allowedPages.includes(page) ? page : 'dashboard';
+  });
 
   useEffect(() => {
     function handleNavigate(event: Event) {
@@ -32,6 +46,10 @@ export default function App() {
         return <RenewalImport />;
       case 'review-errors':
         return <ReviewErrors />;
+      case 'create-center':
+        return <CreateRecord recordType="center" />;
+      case 'create-subscription':
+        return <CreateRecord recordType="subscription" />;
       case 'dashboard':
       default:
         return <Dashboard />;

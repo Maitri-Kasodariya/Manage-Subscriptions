@@ -32,7 +32,7 @@ import {
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { getCenters } from '../services/api';
+import { getApiErrorMessage, getCenters } from '../services/api';
 import type { Center } from '../types/api';
 
 type FilterCondition = 'AND' | 'OR';
@@ -203,7 +203,7 @@ export default function Centers() {
       setTotal(response.total);
       setSkip(response.skip);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load centers');
+      setError(getApiErrorMessage(err, 'Unable to load centers'));
     } finally {
       setLoading(false);
     }
@@ -211,6 +211,10 @@ export default function Centers() {
 
   function handleSearch() {
     void loadCenters(0);
+  }
+
+  function openCreateCenter() {
+    window.open(`${window.location.origin}${window.location.pathname}?page=create-center`, '_blank', 'noopener,noreferrer');
   }
 
   function handlePageSizeChange(event: SelectChangeEvent<string>) {
@@ -230,6 +234,9 @@ export default function Centers() {
         subtitle={`${total.toLocaleString()} matching centers`}
         actions={
           <Stack direction="row" spacing={1}>
+            <Button startIcon={<AddIcon />} variant="outlined" onClick={openCreateCenter}>
+              New Center
+            </Button>
             <IconButton aria-label="Column settings" onClick={openColumnSettings}>
               <SettingsIcon />
             </IconButton>

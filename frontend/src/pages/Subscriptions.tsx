@@ -32,7 +32,7 @@ import {
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { getSubscriptions } from '../services/api';
+import { getApiErrorMessage, getSubscriptions } from '../services/api';
 import type { Subscription } from '../types/api';
 
 type FilterCondition = 'AND' | 'OR';
@@ -265,7 +265,7 @@ export default function Subscriptions() {
       setTotal(response.total);
       setSkip(response.skip);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load subscriptions');
+      setError(getApiErrorMessage(err, 'Unable to load subscriptions'));
     } finally {
       setLoading(false);
     }
@@ -273,6 +273,14 @@ export default function Subscriptions() {
 
   function handleSearch() {
     void loadSubscriptions(0);
+  }
+
+  function openCreateSubscription() {
+    window.open(
+      `${window.location.origin}${window.location.pathname}?page=create-subscription`,
+      '_blank',
+      'noopener,noreferrer',
+    );
   }
 
   function handlePageSizeChange(event: SelectChangeEvent<string>) {
@@ -292,6 +300,9 @@ export default function Subscriptions() {
         subtitle={`${total.toLocaleString()} matching subscriptions`}
         actions={
           <Stack direction="row" spacing={1}>
+            <Button startIcon={<AddIcon />} variant="outlined" onClick={openCreateSubscription}>
+              New Subscription
+            </Button>
             <IconButton aria-label="Column settings" onClick={openColumnSettings}>
               <SettingsIcon />
             </IconButton>

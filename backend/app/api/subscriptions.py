@@ -4,11 +4,13 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from rapidfuzz import fuzz
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.center import Center
 from app.models.subscription import Subscription
-from app.schemas.subscription import SubscriptionListResponse, SubscriptionRead
+from app.schemas.subscription import SubscriptionCreate, SubscriptionListResponse, SubscriptionRead
 
 
 router = APIRouter(prefix="/subscriptions", tags=["subscriptions"])
@@ -72,6 +74,23 @@ SUBSCRIPTION_LIST_COLUMNS = [
 ]
 
 DEFAULT_FUZZY_THRESHOLD = 50.0
+REQUIRED_CREATE_FIELDS = [
+    "Subscription_No",
+    "Receipt_No",
+    "Subscription_Type",
+    "Language",
+    "Title",
+    "FName",
+    "LName",
+    "Center",
+    "City",
+    "State",
+    "Country",
+    "Pin",
+    "Booked_at_center",
+    "Subscription_No_of_year",
+    "ACC",
+]
 
 
 def parse_selected_columns(columns: str | None) -> list[str]:
@@ -563,5 +582,48 @@ def get_subscription(id: str, db: Session = Depends(get_db)) -> Subscription:
 
     if subscription is None:
         raise HTTPException(status_code=404, detail="Subscription not found")
+
+    return subscription
+
+
+@router.post("", response_model=SubscriptionRead, status_code=201)
+def create_subscription(payload: SubscriptionCreate, db: Session = Depends(get_db)) -> Subscription:
+    values = payload.model_dump()
+    missing_fields = [
+        field
+        for field in REQUIRED_CREATE_FIELDS
+        if values.get(field) is None or str(values.get(field)).strip() == ""
+    ]
+    if missing_fields:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Please fill these mandatory fields: {', '.join(missing_fields)}",
+        )
+
+    subscription_no = str(values["Subscription_No"]).strip()
+    if db.get(Subscription, subscription_no) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Subscription_No {subscription_no} already exists. Use a different Subscription_No.",
+        )
+
+    center_name = str(values["Center"]).strip()
+    if db.get(Center, center_name) is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Center {center_name} does not exist. Create the center first or enter an existing center name.",
+        )
+
+    subscription = Subscription(**values)
+    subscription.Subscription_No = subscription_no
+    subscription.Center = center_name
+
+    try:
+        db.add(subscription)
+        db.commit()
+        db.refresh(subscription)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Unable to create subscription: {exc}") from exc
 
     return subscription
