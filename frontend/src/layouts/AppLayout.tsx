@@ -27,7 +27,9 @@ export type AppPage =
   | 'renewal-import'
   | 'review-errors'
   | 'create-center'
-  | 'create-subscription';
+  | 'create-subscription'
+  | 'edit-center'
+  | 'edit-subscription';
 
 type NavigationItem = {
   id: AppPage;
@@ -55,6 +57,8 @@ const pageLabels: Record<AppPage, string> = {
   'review-errors': 'Review Errors',
   'create-center': 'Create Center',
   'create-subscription': 'Create Subscription',
+  'edit-center': 'Edit Center',
+  'edit-subscription': 'Edit Subscription',
 };
 
 type AppLayoutProps = {

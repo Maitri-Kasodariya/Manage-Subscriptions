@@ -20,6 +20,8 @@ export default function App() {
       'review-errors',
       'create-center',
       'create-subscription',
+      'edit-center',
+      'edit-subscription',
     ];
     return page && allowedPages.includes(page) ? page : 'dashboard';
   });
@@ -50,6 +52,10 @@ export default function App() {
         return <CreateRecord recordType="center" />;
       case 'create-subscription':
         return <CreateRecord recordType="subscription" />;
+      case 'edit-center':
+        return <CreateRecord recordType="center" mode="edit" recordId={new URLSearchParams(window.location.search).get('id') ?? ''} />;
+      case 'edit-subscription':
+        return <CreateRecord recordType="subscription" mode="edit" recordId={new URLSearchParams(window.location.search).get('id') ?? ''} />;
       case 'dashboard':
       default:
         return <Dashboard />;

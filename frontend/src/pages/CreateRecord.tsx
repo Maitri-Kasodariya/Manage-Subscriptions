@@ -1,3 +1,4 @@
+import DeleteIcon from '@mui/icons-material/Delete';
 import SaveIcon from '@mui/icons-material/Save';
 import {
   Alert,
@@ -11,13 +12,25 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { createCenter, createSubscription, getApiErrorMessage } from '../services/api';
+import {
+  createCenter,
+  createSubscription,
+  deleteCenter,
+  deleteSubscription,
+  getApiErrorMessage,
+  getCenter,
+  getSubscription,
+  updateCenter,
+  updateSubscription,
+} from '../services/api';
 import type { CenterCreate, SubscriptionCreate } from '../types/api';
 
 type CreateRecordProps = {
   recordType: 'center' | 'subscription';
+  mode?: 'create' | 'edit';
+  recordId?: string;
 };
 
 type FieldDefinition = {
@@ -99,17 +112,62 @@ function cleanPayload(values: Record<string, string>) {
   );
 }
 
-export default function CreateRecord({ recordType }: CreateRecordProps) {
+function fieldValue(value: unknown) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) {
+    return value.slice(0, 16);
+  }
+  return String(value);
+}
+
+function valuesFromRecord(fields: FieldDefinition[], record: Record<string, unknown>) {
+  return Object.fromEntries(fields.map((field) => [field.name, fieldValue(record[field.name])]));
+}
+
+export default function CreateRecord({ recordType, mode = 'create', recordId = '' }: CreateRecordProps) {
   const fields = recordType === 'center' ? centerFields : subscriptionFields;
-  const requiredFields = useMemo(() => fields.filter((field) => field.required), [fields]);
-  const optionalFields = useMemo(() => fields.filter((field) => !field.required), [fields]);
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(fields));
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const title = recordType === 'center' ? 'Create Center' : 'Create Subscription';
+  const isEditMode = mode === 'edit';
+  const entityLabel = recordType === 'center' ? 'Center' : 'Subscription';
+  const title = `${isEditMode ? 'Edit' : 'Create'} ${entityLabel}`;
   const primaryField = recordType === 'center' ? 'Center' : 'Subscription_No';
+  const requiredFields = useMemo(
+    () => fields.filter((field) => (isEditMode ? field.name === primaryField : field.required)),
+    [fields, isEditMode, primaryField],
+  );
+  const optionalFields = useMemo(
+    () => fields.filter((field) => (isEditMode ? field.name !== primaryField : !field.required)),
+    [fields, isEditMode, primaryField],
+  );
+
+  useEffect(() => {
+    async function loadRecord() {
+      if (!isEditMode) return;
+      if (!recordId) {
+        setError(`Missing ${primaryField} in the page URL.`);
+        return;
+      }
+
+      setLoading(true);
+      setError(null);
+      setMessage(null);
+
+      try {
+        const record = recordType === 'center' ? await getCenter(recordId) : await getSubscription(recordId);
+        setValues(valuesFromRecord(fields, record as Record<string, unknown>));
+      } catch (err) {
+        setError(getApiErrorMessage(err, `Unable to load ${entityLabel.toLowerCase()}`));
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    void loadRecord();
+  }, [entityLabel, fields, isEditMode, primaryField, recordId, recordType]);
 
   function updateValue(field: string, value: string) {
     setValues((currentValues) => ({ ...currentValues, [field]: value }));
@@ -122,7 +180,7 @@ export default function CreateRecord({ recordType }: CreateRecordProps) {
 
     try {
       const missingFields = requiredFields
-        .filter((field) => !values[field.name]?.trim())
+        .filter((field) => !values[field.name]?.trim() && !(isEditMode && field.name === primaryField))
         .map((field) => field.label);
 
       if (missingFields.length > 0) {
@@ -131,16 +189,55 @@ export default function CreateRecord({ recordType }: CreateRecordProps) {
       }
 
       const payload = cleanPayload(values);
-      const created =
-        recordType === 'center'
-          ? await createCenter(payload as CenterCreate)
-          : await createSubscription(payload as SubscriptionCreate);
+      const writablePayload = isEditMode
+        ? Object.fromEntries(Object.entries(payload).filter(([key]) => key !== primaryField))
+        : payload;
 
-      const createdPrimaryValue = (created as Record<string, string | number | boolean | null | undefined>)[primaryField];
-      setMessage(`${title.replace('Create ', '')} ${createdPrimaryValue ?? values[primaryField]} created successfully.`);
-      setValues(initialValues(fields));
+      const saved =
+        recordType === 'center'
+          ? isEditMode
+            ? await updateCenter(recordId, writablePayload as Partial<CenterCreate>)
+            : await createCenter(writablePayload as CenterCreate)
+          : isEditMode
+            ? await updateSubscription(recordId, writablePayload as Partial<SubscriptionCreate>)
+            : await createSubscription(writablePayload as SubscriptionCreate);
+
+      const savedPrimaryValue = (saved as Record<string, string | number | boolean | null | undefined>)[primaryField];
+      setMessage(
+        `${entityLabel} ${savedPrimaryValue ?? values[primaryField] ?? recordId} ${
+          isEditMode ? 'updated' : 'created'
+        } successfully.`,
+      );
+      if (isEditMode) {
+        setValues(valuesFromRecord(fields, saved as Record<string, unknown>));
+      } else {
+        setValues(initialValues(fields));
+      }
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to create record'));
+      setError(getApiErrorMessage(err, `Unable to ${isEditMode ? 'update' : 'create'} record`));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!isEditMode || !recordId) return;
+    const confirmed = window.confirm(`Delete ${entityLabel} ${recordId}? This cannot be undone.`);
+    if (!confirmed) return;
+
+    setLoading(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      if (recordType === 'center') {
+        await deleteCenter(recordId);
+      } else {
+        await deleteSubscription(recordId);
+      }
+      setMessage(`${entityLabel} ${recordId} deleted successfully.`);
+    } catch (err) {
+      setError(getApiErrorMessage(err, `Unable to delete ${entityLabel.toLowerCase()}`));
     } finally {
       setLoading(false);
     }
@@ -157,6 +254,7 @@ export default function CreateRecord({ recordType }: CreateRecordProps) {
           onChange={(event) => updateValue(field.name, event.target.value)}
           InputLabelProps={field.type === 'datetime-local' ? { shrink: true } : undefined}
           size="small"
+          disabled={isEditMode && field.name === primaryField}
           fullWidth
         />
       </Grid>
@@ -167,11 +265,22 @@ export default function CreateRecord({ recordType }: CreateRecordProps) {
     <Stack spacing={2}>
       <PageHeader
         title={title}
-        subtitle="Fill the mandatory fields, then submit to create one record."
+        subtitle={
+          isEditMode
+            ? `Update or delete ${entityLabel.toLowerCase()} ${recordId}.`
+            : 'Fill the mandatory fields, then submit to create one record.'
+        }
         actions={
-          <Button startIcon={<SaveIcon />} variant="contained" onClick={handleSubmit} disabled={loading}>
-            Submit
-          </Button>
+          <Stack direction="row" spacing={1}>
+            {isEditMode && (
+              <Button startIcon={<DeleteIcon />} color="error" variant="outlined" onClick={handleDelete} disabled={loading}>
+                Delete
+              </Button>
+            )}
+            <Button startIcon={<SaveIcon />} variant="contained" onClick={handleSubmit} disabled={loading}>
+              {isEditMode ? 'Update' : 'Submit'}
+            </Button>
+          </Stack>
         }
       />
 

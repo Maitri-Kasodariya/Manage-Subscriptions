@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.center import Center
-from app.schemas.center import CenterCreate, CenterListResponse, CenterRead
+from app.schemas.center import CenterCreate, CenterListResponse, CenterRead, CenterUpdate
 
 
 router = APIRouter(prefix="/centers", tags=["centers"])
@@ -359,3 +359,46 @@ def create_center(payload: CenterCreate, db: Session = Depends(get_db)) -> Cente
         raise HTTPException(status_code=500, detail=f"Unable to create center: {exc}") from exc
 
     return center
+
+
+@router.put("/{id}", response_model=CenterRead)
+def update_center(id: str, payload: CenterUpdate, db: Session = Depends(get_db)) -> Center:
+    center = db.get(Center, id)
+    if center is None:
+        raise HTTPException(status_code=404, detail="Center not found")
+
+    for field, value in payload.model_dump().items():
+        setattr(center, field, value)
+
+    try:
+        db.commit()
+        db.refresh(center)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Unable to update center: {exc}") from exc
+
+    return center
+
+
+@router.delete("/{id}", status_code=204)
+def delete_center(id: str, db: Session = Depends(get_db)) -> None:
+    center = db.get(Center, id)
+    if center is None:
+        raise HTTPException(status_code=404, detail="Center not found")
+
+    subscription_count = db.execute(
+        text("SELECT COUNT_BIG(*) FROM [dbo].[Subscription_New] WHERE [Center] = :center"),
+        {"center": id},
+    ).scalar_one()
+    if int(subscription_count) > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Center {id} has {int(subscription_count)} subscription records. Delete or move them before deleting this center.",
+        )
+
+    try:
+        db.delete(center)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Unable to delete center: {exc}") from exc

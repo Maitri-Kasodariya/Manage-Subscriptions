@@ -17,6 +17,7 @@ import {
   IconButton,
   InputLabel,
   LinearProgress,
+  Link,
   MenuItem,
   Paper,
   Select,
@@ -255,9 +256,10 @@ export default function Subscriptions() {
     setError(null);
 
     try {
+      const apiColumns = Array.from(new Set([...columnsToLoad, 'Subscription_No']));
       const response = await getSubscriptions({
         filters: activeFilters.length > 0 ? JSON.stringify(activeFilters) : undefined,
-        columns: columnsToLoad.join(','),
+        columns: apiColumns.join(','),
         skip: nextSkip,
         limit,
       });
@@ -278,6 +280,14 @@ export default function Subscriptions() {
   function openCreateSubscription() {
     window.open(
       `${window.location.origin}${window.location.pathname}?page=create-subscription`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+  }
+
+  function openEditSubscription(id: string) {
+    window.open(
+      `${window.location.origin}${window.location.pathname}?page=edit-subscription&id=${encodeURIComponent(id)}`,
       '_blank',
       'noopener,noreferrer',
     );
@@ -488,9 +498,26 @@ export default function Subscriptions() {
           <TableBody>
             {subscriptions.map((subscription, index) => (
               <TableRow key={subscription.Subscription_No ?? index}>
-                {selectedColumns.map((column) => (
-                  <TableCell key={column}>{subscription[column] ?? ''}</TableCell>
-                ))}
+                {selectedColumns.map((column, columnIndex) => {
+                  const value = subscription[column] ?? '';
+                  const subscriptionId = subscription.Subscription_No;
+                  return (
+                    <TableCell key={column}>
+                      {columnIndex === 0 && subscriptionId ? (
+                        <Link
+                          component="button"
+                          type="button"
+                          underline="hover"
+                          onClick={() => openEditSubscription(subscriptionId)}
+                        >
+                          {value}
+                        </Link>
+                      ) : (
+                        value
+                      )}
+                    </TableCell>
+                  );
+                })}
               </TableRow>
             ))}
             {subscriptions.length === 0 && (

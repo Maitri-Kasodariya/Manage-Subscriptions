@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.center import Center
 from app.models.subscription import Subscription
-from app.schemas.subscription import SubscriptionCreate, SubscriptionListResponse, SubscriptionRead
+from app.schemas.subscription import SubscriptionCreate, SubscriptionListResponse, SubscriptionRead, SubscriptionUpdate
 
 
 router = APIRouter(prefix="/subscriptions", tags=["subscriptions"])
@@ -627,3 +627,44 @@ def create_subscription(payload: SubscriptionCreate, db: Session = Depends(get_d
         raise HTTPException(status_code=500, detail=f"Unable to create subscription: {exc}") from exc
 
     return subscription
+
+
+@router.put("/{id}", response_model=SubscriptionRead)
+def update_subscription(id: str, payload: SubscriptionUpdate, db: Session = Depends(get_db)) -> Subscription:
+    subscription = db.get(Subscription, id)
+    if subscription is None:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+
+    values = payload.model_dump()
+    center_name = values.get("Center")
+    if center_name is not None and str(center_name).strip() and db.get(Center, str(center_name).strip()) is None:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Center {center_name} does not exist. Create the center first or enter an existing center name.",
+        )
+
+    for field, value in values.items():
+        setattr(subscription, field, str(value).strip() if field == "Center" and value is not None else value)
+
+    try:
+        db.commit()
+        db.refresh(subscription)
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Unable to update subscription: {exc}") from exc
+
+    return subscription
+
+
+@router.delete("/{id}", status_code=204)
+def delete_subscription(id: str, db: Session = Depends(get_db)) -> None:
+    subscription = db.get(Subscription, id)
+    if subscription is None:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+
+    try:
+        db.delete(subscription)
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Unable to delete subscription: {exc}") from exc

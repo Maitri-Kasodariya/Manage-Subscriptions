@@ -17,6 +17,7 @@ import {
   IconButton,
   InputLabel,
   LinearProgress,
+  Link,
   MenuItem,
   Paper,
   Select,
@@ -193,9 +194,10 @@ export default function Centers() {
     setError(null);
 
     try {
+      const apiColumns = Array.from(new Set([...columnsToLoad, 'Center']));
       const response = await getCenters({
         filters: activeFilters.length > 0 ? JSON.stringify(activeFilters) : undefined,
-        columns: columnsToLoad.join(','),
+        columns: apiColumns.join(','),
         skip: nextSkip,
         limit,
       });
@@ -215,6 +217,14 @@ export default function Centers() {
 
   function openCreateCenter() {
     window.open(`${window.location.origin}${window.location.pathname}?page=create-center`, '_blank', 'noopener,noreferrer');
+  }
+
+  function openEditCenter(id: string) {
+    window.open(
+      `${window.location.origin}${window.location.pathname}?page=edit-center&id=${encodeURIComponent(id)}`,
+      '_blank',
+      'noopener,noreferrer',
+    );
   }
 
   function handlePageSizeChange(event: SelectChangeEvent<string>) {
@@ -413,9 +423,26 @@ export default function Centers() {
           <TableBody>
             {centers.map((center, index) => (
               <TableRow key={center.Center ?? index}>
-                {selectedColumns.map((column) => (
-                  <TableCell key={column}>{center[column] ?? ''}</TableCell>
-                ))}
+                {selectedColumns.map((column, columnIndex) => {
+                  const value = center[column] ?? '';
+                  const centerId = center.Center;
+                  return (
+                    <TableCell key={column}>
+                      {columnIndex === 0 && centerId ? (
+                        <Link
+                          component="button"
+                          type="button"
+                          underline="hover"
+                          onClick={() => openEditCenter(centerId)}
+                        >
+                          {value}
+                        </Link>
+                      ) : (
+                        value
+                      )}
+                    </TableCell>
+                  );
+                })}
               </TableRow>
             ))}
             {centers.length === 0 && (
