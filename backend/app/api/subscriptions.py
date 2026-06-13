@@ -2,6 +2,7 @@ from datetime import date
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from rapidfuzz import fuzz
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,24 @@ FILTER_FIELDS = {
     "country": "Country",
     "start_date": "Sub_StartDate",
     "expiry_date": "Sub_ExpDate",
+    "Subscription_No": "Subscription_No",
+    "Receipt_No": "Receipt_No",
+    "Subscription_Type": "Subscription_Type",
+    "Language": "Language",
+    "Title": "Title",
+    "FName": "FName",
+    "MName": "MName",
+    "LName": "LName",
+    "Center": "Center",
+    "City": "City",
+    "State": "State",
+    "Country": "Country",
+    "Pin": "Pin",
+    "MobileNo": "MobileNo",
+    "Sub_StartDate": "Sub_StartDate",
+    "Sub_ExpDate": "Sub_ExpDate",
+    "ACC": "ACC",
+    "SubStopStatus": "SubStopStatus",
 }
 
 SUBSCRIPTION_LIST_COLUMNS = [
@@ -51,6 +70,8 @@ SUBSCRIPTION_LIST_COLUMNS = [
     "ACC",
     "SubStopStatus",
 ]
+
+DEFAULT_FUZZY_THRESHOLD = 50.0
 
 
 def parse_selected_columns(columns: str | None) -> list[str]:
@@ -79,6 +100,16 @@ def subscriber_name_filter(param_name: str) -> str:
     )
 
 
+def subscriber_name_fuzzy_filter(param_name: str) -> str:
+    return (
+        f"DIFFERENCE(COALESCE([FName], ''), :{param_name}) >= 3 OR "
+        f"DIFFERENCE(COALESCE([MName], ''), :{param_name}) >= 3 OR "
+        f"DIFFERENCE(COALESCE([LName], ''), :{param_name}) >= 3 OR "
+        f"DIFFERENCE(CONCAT(COALESCE([FName], ''), ' ', COALESCE([MName], ''), ' ', COALESCE([LName], '')), :{param_name}) >= 3 OR "
+        f"CONCAT(COALESCE([FName], ''), ' ', COALESCE([MName], ''), ' ', COALESCE([LName], '')) LIKE :{param_name}_contains"
+    )
+
+
 def build_filter_expression(
     field: str,
     operator: str,
@@ -94,6 +125,10 @@ def build_filter_expression(
         if operator in {"contains", "equals"}:
             params[param_name] = f"%{value}%"
             return subscriber_name_filter(param_name)
+        if operator == "fuzzy":
+            params[param_name] = value
+            params[f"{param_name}_contains"] = f"%{value}%"
+            return subscriber_name_fuzzy_filter(param_name)
         raise HTTPException(status_code=422, detail=f"Unsupported operator for {field}")
 
     column = FILTER_FIELDS.get(field)
@@ -112,6 +147,13 @@ def build_filter_expression(
     if operator == "ends_with":
         params[param_name] = f"%{value}"
         return f"[{column}] LIKE :{param_name}"
+    if operator == "fuzzy":
+        params[param_name] = value
+        params[f"{param_name}_contains"] = f"%{value}%"
+        return (
+            f"DIFFERENCE(COALESCE([{column}], ''), :{param_name}) >= 3 "
+            f"OR [{column}] LIKE :{param_name}_contains"
+        )
     if operator == "before":
         params[param_name] = value
         return f"[{column}] <= :{param_name}"
@@ -158,6 +200,229 @@ def build_json_filters(filters: str | None, params: dict[str, object]) -> str | 
     return expression
 
 
+def parse_fuzzy_threshold(raw_value: object) -> float:
+    if raw_value in (None, ""):
+        return DEFAULT_FUZZY_THRESHOLD
+
+    try:
+        threshold = float(raw_value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Fuzzy threshold must be a number") from exc
+
+    if threshold < 0 or threshold > 100:
+        raise HTTPException(status_code=422, detail="Fuzzy threshold must be between 0 and 100")
+
+    return threshold
+
+
+def parse_filter_list(filters: str | None) -> list[dict[str, object]]:
+    if not filters:
+        return []
+
+    try:
+        raw_filters = json.loads(filters)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="Invalid filters JSON") from exc
+
+    if not isinstance(raw_filters, list):
+        raise HTTPException(status_code=422, detail="Filters must be a JSON array")
+
+    parsed_filters = []
+    for index, raw_filter in enumerate(raw_filters):
+        if not isinstance(raw_filter, dict):
+            raise HTTPException(status_code=422, detail="Each filter must be an object")
+
+        parsed_filters.append(
+            {
+                "condition": str(raw_filter.get("condition", "AND")).upper() if index > 0 else "AND",
+                "field": str(raw_filter.get("field", "")),
+                "operator": str(raw_filter.get("operator", "contains")),
+                "value": str(raw_filter.get("value", "")).strip(),
+                "threshold": parse_fuzzy_threshold(raw_filter.get("threshold")),
+            }
+        )
+
+    return [filter_item for filter_item in parsed_filters if filter_item["value"]]
+
+
+def filter_has_fuzzy(filters: list[dict[str, object]]) -> bool:
+    return any(filter_item["operator"] == "fuzzy" for filter_item in filters)
+
+
+def text_value(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def row_field_value(row: dict[str, object], field: str) -> str:
+    if field == "subscriber_name":
+        return " ".join(
+            value
+            for value in [
+                text_value(row.get("FName")).strip(),
+                text_value(row.get("MName")).strip(),
+                text_value(row.get("LName")).strip(),
+            ]
+            if value
+        )
+
+    column = FILTER_FIELDS.get(field)
+    if column is None:
+        raise HTTPException(status_code=422, detail=f"Unsupported filter field: {field}")
+    return text_value(row.get(column))
+
+
+def matches_filter(row: dict[str, object], filter_item: dict[str, object]) -> bool:
+    field = str(filter_item["field"])
+    row_value = row_field_value(row, field)
+    search_value = str(filter_item["value"])
+    row_value_lower = row_value.lower()
+    search_value_lower = search_value.lower()
+    operator = filter_item["operator"]
+
+    if operator == "contains":
+        return search_value_lower in row_value_lower
+    if operator == "equals":
+        return row_value_lower == search_value_lower
+    if operator == "starts_with":
+        return row_value_lower.startswith(search_value_lower)
+    if operator == "ends_with":
+        return row_value_lower.endswith(search_value_lower)
+    if operator == "before":
+        return row_value_lower <= search_value_lower
+    if operator == "after":
+        return row_value_lower >= search_value_lower
+    if operator == "fuzzy":
+        threshold = float(filter_item["threshold"])
+        if field == "subscriber_name":
+            name_parts = [
+                text_value(row.get("FName")),
+                text_value(row.get("MName")),
+                text_value(row.get("LName")),
+                row_value,
+            ]
+            non_empty_name_parts = [value for value in name_parts if value]
+            if not non_empty_name_parts:
+                return False
+            return max(fuzz.WRatio(value, search_value) for value in non_empty_name_parts) > threshold
+        return fuzz.WRatio(row_value, search_value) > threshold
+
+    raise HTTPException(status_code=422, detail=f"Unsupported filter operator: {operator}")
+
+
+def row_matches_filters(row: dict[str, object], filters: list[dict[str, object]]) -> bool:
+    result: bool | None = None
+
+    for filter_item in filters:
+        current_match = matches_filter(row, filter_item)
+        if result is None:
+            result = current_match
+        elif filter_item["condition"] == "OR":
+            result = result or current_match
+        else:
+            result = result and current_match
+
+    return True if result is None else result
+
+
+def simple_filters_match(
+    row: dict[str, object],
+    subscription_no: str | None,
+    account_number: str | None,
+    subscriber_name: str | None,
+    center: str | None,
+    language: str | None,
+    subscription_type: str | None,
+    status: str | None,
+    city: str | None,
+    mobile: str | None,
+    receipt_no: str | None,
+    expiring_before: date | None,
+) -> bool:
+    checks = [
+        ("Subscription_No", subscription_no),
+        ("ACC", account_number),
+        ("Center", center),
+        ("Language", language),
+        ("Subscription_Type", subscription_type),
+        ("SubStopStatus", status),
+        ("City", city),
+        ("MobileNo", mobile),
+        ("Receipt_No", receipt_no),
+    ]
+
+    for column, value in checks:
+        if value and value.lower() not in text_value(row.get(column)).lower():
+            return False
+
+    if subscriber_name and subscriber_name.lower() not in row_field_value(row, "subscriber_name").lower():
+        return False
+
+    if expiring_before and text_value(row.get("Sub_ExpDate"))[:10] > expiring_before.isoformat():
+        return False
+
+    return True
+
+
+def list_subscriptions_with_python_filters(
+    selected_columns: list[str],
+    parsed_filters: list[dict[str, object]],
+    skip: int,
+    limit: int | None,
+    db: Session,
+    subscription_no: str | None,
+    account_number: str | None,
+    subscriber_name: str | None,
+    center: str | None,
+    language: str | None,
+    subscription_type: str | None,
+    status: str | None,
+    city: str | None,
+    mobile: str | None,
+    receipt_no: str | None,
+    expiring_before: date | None,
+) -> SubscriptionListResponse:
+    rows = db.execute(
+        text(
+            f"""
+            SELECT {", ".join(f"[{column}]" for column in SUBSCRIPTION_LIST_COLUMNS)}
+            FROM [dbo].[Subscription_New]
+            ORDER BY [Subscription_No]
+            """
+        )
+    ).mappings().all()
+
+    matched_rows = []
+    for row in rows:
+        row_dict = dict(row)
+        if not simple_filters_match(
+            row_dict,
+            subscription_no,
+            account_number,
+            subscriber_name,
+            center,
+            language,
+            subscription_type,
+            status,
+            city,
+            mobile,
+            receipt_no,
+            expiring_before,
+        ):
+            continue
+        if not row_matches_filters(row_dict, parsed_filters):
+            continue
+        matched_rows.append(row_dict)
+
+    total = len(matched_rows)
+    page_rows = matched_rows[skip:] if limit is None else matched_rows[skip : skip + limit]
+    return SubscriptionListResponse(
+        items=[{column: row.get(column) for column in selected_columns} for row in page_rows],
+        total=total,
+        skip=skip,
+        limit=limit,
+    )
+
+
 @router.get("", response_model=SubscriptionListResponse)
 def list_subscriptions(
     subscription_no: str | None = Query(default=None, description="Search by subscription number."),
@@ -183,6 +448,28 @@ def list_subscriptions(
 ) -> SubscriptionListResponse:
     params: dict[str, object] = {"skip": skip}
     filter_conditions = []
+    parsed_filters = parse_filter_list(advanced_filters)
+    selected_columns = parse_selected_columns(columns)
+
+    if filter_has_fuzzy(parsed_filters):
+        return list_subscriptions_with_python_filters(
+            selected_columns,
+            parsed_filters,
+            skip,
+            limit,
+            db,
+            subscription_no,
+            account_number,
+            subscriber_name,
+            center,
+            language,
+            subscription_type,
+            status,
+            city,
+            mobile,
+            receipt_no,
+            expiring_before,
+        )
 
     if subscription_no:
         params["subscription_no"] = f"%{subscription_no}%"
@@ -239,7 +526,6 @@ def list_subscriptions(
         where_clause = json_where_clause
 
     where_sql = f" WHERE {where_clause}" if where_clause else ""
-    selected_columns = parse_selected_columns(columns)
     columns_sql = ", ".join(f"[{column}]" for column in selected_columns)
     pagination_sql = " OFFSET :skip ROWS"
     if limit is not None:

@@ -1,6 +1,7 @@
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from rapidfuzz import fuzz
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,14 @@ FILTER_FIELDS = {
     "coordinator_name": "CoordinatorName",
     "coordinator_mobile": "CoordinatorMobNo",
     "coordinator_email": "CoordinatorEmail",
+    "Center": "Center",
+    "Remarks3": "Remarks3",
+    "DeliveredAt": "DeliveredAt",
+    "DeliveredFrom": "DeliveredFrom",
+    "Transport": "Transport",
+    "CoordinatorName": "CoordinatorName",
+    "CoordinatorMobNo": "CoordinatorMobNo",
+    "CoordinatorEmail": "CoordinatorEmail",
 }
 
 CENTER_COLUMNS = [
@@ -33,6 +42,8 @@ CENTER_COLUMNS = [
     "CoordinatorMobNo",
     "CoordinatorEmail",
 ]
+
+DEFAULT_FUZZY_THRESHOLD = 50.0
 
 
 def parse_selected_columns(columns: str | None) -> list[str]:
@@ -78,6 +89,13 @@ def build_filter_expression(
     if operator == "ends_with":
         params[param_name] = f"%{value}"
         return f"[{column}] LIKE :{param_name}"
+    if operator == "fuzzy":
+        params[param_name] = value
+        params[f"{param_name}_contains"] = f"%{value}%"
+        return (
+            f"DIFFERENCE(COALESCE([{column}], ''), :{param_name}) >= 3 "
+            f"OR [{column}] LIKE :{param_name}_contains"
+        )
 
     raise HTTPException(status_code=422, detail=f"Unsupported filter operator: {operator}")
 
@@ -118,6 +136,138 @@ def build_json_filters(filters: str | None, params: dict[str, object]) -> str | 
     return expression
 
 
+def parse_fuzzy_threshold(raw_value: object) -> float:
+    if raw_value in (None, ""):
+        return DEFAULT_FUZZY_THRESHOLD
+
+    try:
+        threshold = float(raw_value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Fuzzy threshold must be a number") from exc
+
+    if threshold < 0 or threshold > 100:
+        raise HTTPException(status_code=422, detail="Fuzzy threshold must be between 0 and 100")
+
+    return threshold
+
+
+def parse_filter_list(filters: str | None) -> list[dict[str, object]]:
+    if not filters:
+        return []
+
+    try:
+        raw_filters = json.loads(filters)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="Invalid filters JSON") from exc
+
+    if not isinstance(raw_filters, list):
+        raise HTTPException(status_code=422, detail="Filters must be a JSON array")
+
+    parsed_filters = []
+    for index, raw_filter in enumerate(raw_filters):
+        if not isinstance(raw_filter, dict):
+            raise HTTPException(status_code=422, detail="Each filter must be an object")
+
+        parsed_filters.append(
+            {
+                "condition": str(raw_filter.get("condition", "AND")).upper() if index > 0 else "AND",
+                "field": str(raw_filter.get("field", "")),
+                "operator": str(raw_filter.get("operator", "contains")),
+                "value": str(raw_filter.get("value", "")).strip(),
+                "threshold": parse_fuzzy_threshold(raw_filter.get("threshold")),
+            }
+        )
+
+    return [filter_item for filter_item in parsed_filters if filter_item["value"]]
+
+
+def filter_has_fuzzy(filters: list[dict[str, object]]) -> bool:
+    return any(filter_item["operator"] == "fuzzy" for filter_item in filters)
+
+
+def text_value(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def matches_filter(row: dict[str, object], filter_item: dict[str, object]) -> bool:
+    field = str(filter_item["field"])
+    column = FILTER_FIELDS.get(field)
+    if column is None:
+        raise HTTPException(status_code=422, detail=f"Unsupported filter field: {field}")
+
+    row_value = text_value(row.get(column))
+    search_value = str(filter_item["value"])
+    row_value_lower = row_value.lower()
+    search_value_lower = search_value.lower()
+    operator = filter_item["operator"]
+
+    if operator == "contains":
+        return search_value_lower in row_value_lower
+    if operator == "equals":
+        return row_value_lower == search_value_lower
+    if operator == "starts_with":
+        return row_value_lower.startswith(search_value_lower)
+    if operator == "ends_with":
+        return row_value_lower.endswith(search_value_lower)
+    if operator == "fuzzy":
+        return fuzz.WRatio(row_value, search_value) > float(filter_item["threshold"])
+
+    raise HTTPException(status_code=422, detail=f"Unsupported filter operator: {operator}")
+
+
+def row_matches_filters(row: dict[str, object], filters: list[dict[str, object]]) -> bool:
+    result: bool | None = None
+
+    for filter_item in filters:
+        current_match = matches_filter(row, filter_item)
+        if result is None:
+            result = current_match
+        elif filter_item["condition"] == "OR":
+            result = result or current_match
+        else:
+            result = result and current_match
+
+    return True if result is None else result
+
+
+def list_centers_with_python_filters(
+    search: str | None,
+    filters: list[dict[str, object]],
+    selected_columns: list[str],
+    skip: int,
+    limit: int | None,
+    db: Session,
+) -> CenterListResponse:
+    rows = db.execute(
+        text(
+            f"""
+            SELECT {", ".join(f"[{column}]" for column in CENTER_COLUMNS)}
+            FROM [dbo].[CenterMaster]
+            ORDER BY [Center]
+            """
+        )
+    ).mappings().all()
+
+    search_lower = search.lower() if search else None
+    matched_rows = []
+    for row in rows:
+        row_dict = dict(row)
+        if search_lower and search_lower not in text_value(row_dict.get("Center")).lower():
+            continue
+        if not row_matches_filters(row_dict, filters):
+            continue
+        matched_rows.append(row_dict)
+
+    total = len(matched_rows)
+    page_rows = matched_rows[skip:] if limit is None else matched_rows[skip : skip + limit]
+    return CenterListResponse(
+        items=[{column: row.get(column) for column in selected_columns} for row in page_rows],
+        total=total,
+        skip=skip,
+        limit=limit,
+    )
+
+
 @router.get("", response_model=CenterListResponse)
 def list_centers(
     search: str | None = Query(default=None, description="Search by center name."),
@@ -129,6 +279,11 @@ def list_centers(
 ) -> CenterListResponse:
     params: dict[str, object] = {"skip": skip}
     filter_conditions = []
+    parsed_filters = parse_filter_list(filters)
+    selected_columns = parse_selected_columns(columns)
+
+    if filter_has_fuzzy(parsed_filters):
+        return list_centers_with_python_filters(search, parsed_filters, selected_columns, skip, limit, db)
 
     if search:
         params["search"] = f"%{search}%"
@@ -145,7 +300,6 @@ def list_centers(
         where_clause = json_where_clause
 
     where_sql = f" WHERE {where_clause}" if where_clause else ""
-    selected_columns = parse_selected_columns(columns)
     columns_sql = ", ".join(f"[{column}]" for column in selected_columns)
     pagination_sql = " OFFSET :skip ROWS"
 

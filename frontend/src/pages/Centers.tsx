@@ -36,16 +36,16 @@ import { getCenters } from '../services/api';
 import type { Center } from '../types/api';
 
 type FilterCondition = 'AND' | 'OR';
-type FilterOperator = 'contains' | 'equals' | 'starts_with' | 'ends_with';
+type FilterOperator = 'contains' | 'equals' | 'starts_with' | 'ends_with' | 'fuzzy';
 type FilterField =
-  | 'center'
-  | 'remarks'
-  | 'delivered_at'
-  | 'delivered_from'
-  | 'transport'
-  | 'coordinator_name'
-  | 'coordinator_mobile'
-  | 'coordinator_email';
+  | 'Center'
+  | 'Remarks3'
+  | 'DeliveredAt'
+  | 'DeliveredFrom'
+  | 'Transport'
+  | 'CoordinatorName'
+  | 'CoordinatorMobNo'
+  | 'CoordinatorEmail';
 
 type CenterColumn =
   | 'Center'
@@ -63,17 +63,18 @@ type CenterFilter = {
   field: FilterField;
   operator: FilterOperator;
   value: string;
+  threshold: number;
 };
 
 const filterFields: Array<{ value: FilterField; label: string }> = [
-  { value: 'center', label: 'Center' },
-  { value: 'remarks', label: 'Remarks' },
-  { value: 'delivered_at', label: 'Delivered at' },
-  { value: 'delivered_from', label: 'Delivered from' },
-  { value: 'transport', label: 'Transport' },
-  { value: 'coordinator_name', label: 'Coordinator name' },
-  { value: 'coordinator_mobile', label: 'Coordinator mobile' },
-  { value: 'coordinator_email', label: 'Coordinator email' },
+  { value: 'Center', label: 'Center' },
+  { value: 'Remarks3', label: 'Remarks3' },
+  { value: 'DeliveredAt', label: 'DeliveredAt' },
+  { value: 'DeliveredFrom', label: 'DeliveredFrom' },
+  { value: 'Transport', label: 'Transport' },
+  { value: 'CoordinatorName', label: 'CoordinatorName' },
+  { value: 'CoordinatorMobNo', label: 'CoordinatorMobNo' },
+  { value: 'CoordinatorEmail', label: 'CoordinatorEmail' },
 ];
 
 const operators: Array<{ value: FilterOperator; label: string }> = [
@@ -81,6 +82,7 @@ const operators: Array<{ value: FilterOperator; label: string }> = [
   { value: 'equals', label: 'Equals' },
   { value: 'starts_with', label: 'Starts with' },
   { value: 'ends_with', label: 'Ends with' },
+  { value: 'fuzzy', label: 'Fuzzy match' },
 ];
 
 const pageSizeOptions = [20, 50, 100];
@@ -108,9 +110,10 @@ function createFilter(id: number): CenterFilter {
   return {
     id,
     condition: 'AND',
-    field: 'center',
+    field: 'Center',
     operator: 'contains',
     value: '',
+    threshold: 50,
   };
 }
 
@@ -140,6 +143,7 @@ export default function Centers() {
           field: filter.field,
           operator: filter.operator,
           value: filter.value.trim(),
+          threshold: filter.operator === 'fuzzy' ? filter.threshold : undefined,
         })),
     [filters],
   );
@@ -289,7 +293,7 @@ export default function Centers() {
                   </Select>
                 </FormControl>
               </Grid>
-              <Grid item xs={12} md={4.25}>
+              <Grid item xs={12} md={filter.operator === 'fuzzy' ? 2.75 : 4.25}>
                 <TextField
                   label="Value"
                   size="small"
@@ -301,6 +305,26 @@ export default function Centers() {
                   fullWidth
                 />
               </Grid>
+              {filter.operator === 'fuzzy' && (
+                <Grid item xs={12} md={1.5}>
+                  <TextField
+                    label="Match %"
+                    size="small"
+                    type="number"
+                    value={filter.threshold}
+                    inputProps={{ min: 0, max: 100, step: 1 }}
+                    onChange={(event) =>
+                      updateFilter(filter.id, {
+                        threshold: Math.min(100, Math.max(0, Number(event.target.value))),
+                      })
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') handleSearch();
+                    }}
+                    fullWidth
+                  />
+                </Grid>
+              )}
               <Grid item xs={12} md={1}>
                 <IconButton aria-label="Remove filter" onClick={() => removeFilter(filter.id)}>
                   <DeleteIcon />

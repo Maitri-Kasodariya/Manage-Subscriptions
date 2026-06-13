@@ -36,23 +36,26 @@ import { getSubscriptions } from '../services/api';
 import type { Subscription } from '../types/api';
 
 type FilterCondition = 'AND' | 'OR';
-type FilterOperator = 'contains' | 'equals' | 'starts_with' | 'ends_with' | 'before' | 'after';
+type FilterOperator = 'contains' | 'equals' | 'starts_with' | 'ends_with' | 'fuzzy' | 'before' | 'after';
 type FilterField =
-  | 'subscription_no'
-  | 'account_number'
-  | 'subscriber_name'
-  | 'center'
-  | 'language'
-  | 'subscription_type'
-  | 'status'
-  | 'city'
-  | 'mobile'
-  | 'receipt_no'
-  | 'pin'
-  | 'state'
-  | 'country'
-  | 'start_date'
-  | 'expiry_date';
+  | 'Subscription_No'
+  | 'Receipt_No'
+  | 'Subscription_Type'
+  | 'Language'
+  | 'Title'
+  | 'FName'
+  | 'MName'
+  | 'LName'
+  | 'Center'
+  | 'City'
+  | 'State'
+  | 'Country'
+  | 'Pin'
+  | 'MobileNo'
+  | 'Sub_StartDate'
+  | 'Sub_ExpDate'
+  | 'ACC'
+  | 'SubStopStatus';
 
 type SubscriptionColumn =
   | 'Subscription_No'
@@ -80,24 +83,28 @@ type SubscriptionFilter = {
   field: FilterField;
   operator: FilterOperator;
   value: string;
+  threshold: number;
 };
 
 const filterFields: Array<{ value: FilterField; label: string; kind: 'text' | 'date' }> = [
-  { value: 'subscription_no', label: 'Subscription number', kind: 'text' },
-  { value: 'account_number', label: 'Account number', kind: 'text' },
-  { value: 'subscriber_name', label: 'Subscriber name', kind: 'text' },
-  { value: 'center', label: 'Center', kind: 'text' },
-  { value: 'language', label: 'Language', kind: 'text' },
-  { value: 'subscription_type', label: 'Subscription type', kind: 'text' },
-  { value: 'status', label: 'Status', kind: 'text' },
-  { value: 'city', label: 'City', kind: 'text' },
-  { value: 'mobile', label: 'Mobile', kind: 'text' },
-  { value: 'receipt_no', label: 'Receipt number', kind: 'text' },
-  { value: 'pin', label: 'PIN', kind: 'text' },
-  { value: 'state', label: 'State', kind: 'text' },
-  { value: 'country', label: 'Country', kind: 'text' },
-  { value: 'start_date', label: 'Start date', kind: 'date' },
-  { value: 'expiry_date', label: 'Expiry date', kind: 'date' },
+  { value: 'Subscription_No', label: 'Subscription_No', kind: 'text' },
+  { value: 'Receipt_No', label: 'Receipt_No', kind: 'text' },
+  { value: 'Subscription_Type', label: 'Subscription_Type', kind: 'text' },
+  { value: 'Language', label: 'Language', kind: 'text' },
+  { value: 'Title', label: 'Title', kind: 'text' },
+  { value: 'FName', label: 'FName', kind: 'text' },
+  { value: 'MName', label: 'MName', kind: 'text' },
+  { value: 'LName', label: 'LName', kind: 'text' },
+  { value: 'Center', label: 'Center', kind: 'text' },
+  { value: 'City', label: 'City', kind: 'text' },
+  { value: 'State', label: 'State', kind: 'text' },
+  { value: 'Country', label: 'Country', kind: 'text' },
+  { value: 'Pin', label: 'Pin', kind: 'text' },
+  { value: 'MobileNo', label: 'MobileNo', kind: 'text' },
+  { value: 'Sub_StartDate', label: 'Sub_StartDate', kind: 'date' },
+  { value: 'Sub_ExpDate', label: 'Sub_ExpDate', kind: 'date' },
+  { value: 'ACC', label: 'ACC', kind: 'text' },
+  { value: 'SubStopStatus', label: 'SubStopStatus', kind: 'text' },
 ];
 
 const textOperators: Array<{ value: FilterOperator; label: string }> = [
@@ -105,6 +112,7 @@ const textOperators: Array<{ value: FilterOperator; label: string }> = [
   { value: 'equals', label: 'Equals' },
   { value: 'starts_with', label: 'Starts with' },
   { value: 'ends_with', label: 'Ends with' },
+  { value: 'fuzzy', label: 'Fuzzy match' },
 ];
 
 const dateOperators: Array<{ value: FilterOperator; label: string }> = [
@@ -152,9 +160,10 @@ function createFilter(id: number): SubscriptionFilter {
   return {
     id,
     condition: 'AND',
-    field: 'subscriber_name',
+    field: 'FName',
     operator: 'contains',
     value: '',
+    threshold: 50,
   };
 }
 
@@ -184,6 +193,7 @@ export default function Subscriptions() {
           field: filter.field,
           operator: filter.operator,
           value: filter.value.trim(),
+          threshold: filter.operator === 'fuzzy' ? filter.threshold : undefined,
         })),
     [filters],
   );
@@ -351,7 +361,7 @@ export default function Subscriptions() {
                     </Select>
                   </FormControl>
                 </Grid>
-                <Grid item xs={12} md={4.25}>
+                <Grid item xs={12} md={filter.operator === 'fuzzy' ? 2.75 : 4.25}>
                   <TextField
                     label="Value"
                     size="small"
@@ -365,6 +375,26 @@ export default function Subscriptions() {
                     fullWidth
                   />
                 </Grid>
+                {filter.operator === 'fuzzy' && (
+                  <Grid item xs={12} md={1.5}>
+                    <TextField
+                      label="Match %"
+                      size="small"
+                      type="number"
+                      value={filter.threshold}
+                      inputProps={{ min: 0, max: 100, step: 1 }}
+                      onChange={(event) =>
+                        updateFilter(filter.id, {
+                          threshold: Math.min(100, Math.max(0, Number(event.target.value))),
+                        })
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') handleSearch();
+                      }}
+                      fullWidth
+                    />
+                  </Grid>
+                )}
                 <Grid item xs={12} md={1}>
                   <IconButton aria-label="Remove filter" onClick={() => removeFilter(filter.id)}>
                     <DeleteIcon />
