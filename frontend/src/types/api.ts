@@ -89,6 +89,17 @@ export type Center = {
   CoordinatorEmail?: string | null;
 };
 
+export type CenterCreate = {
+  Center: string;
+  Remarks3?: string | null;
+  DeliveredAt?: string | null;
+  DeliveredFrom?: string | null;
+  Transport?: string | null;
+  CoordinatorName?: string | null;
+  CoordinatorMobNo?: string | null;
+  CoordinatorEmail?: string | null;
+};
+
 export type Subscription = ExcelPreviewRow & {
   Subscription_No?: string;
   Receipt_No?: string | null;
@@ -108,4 +119,22 @@ export type Subscription = ExcelPreviewRow & {
   Sub_ExpDate?: string | null;
   ACC?: string | null;
   SubStopStatus?: string | null;
+};
+
+export type SubscriptionCreate = Subscription & {
+  Subscription_No: string;
+  Receipt_No: string;
+  Subscription_Type: string;
+  Language: string;
+  Title: string;
+  FName: string;
+  LName: string;
+  Center: string;
+  City: string;
+  State: string;
+  Country: string;
+  Pin: string;
+  Booked_at_center: string;
+  Subscription_No_of_year: string;
+  ACC: string;
 };
