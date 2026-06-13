@@ -244,6 +244,23 @@ async def preview_import(file: UploadFile = File(...)) -> dict[str, Any]:
     }
 
 
+@router.post("/read")
+async def read_import(file: UploadFile = File(...)) -> dict[str, Any]:
+    content = await file.read()
+    df = read_excel_file(file, content)
+
+    rows = []
+    for row in df.to_dict(orient="records"):
+        rows.append({str(key): clean_cell_value(value) for key, value in row.items()})
+
+    return {
+        "filename": file.filename,
+        "columns": [str(column) for column in df.columns.tolist()],
+        "rows": rows,
+        "total_rows": int(len(df)),
+    }
+
+
 @router.get("/subscriptions/{subscription_no}/exists")
 def subscription_exists(subscription_no: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"subscription_no": subscription_no, "exists": row_exists(db, subscription_no)}

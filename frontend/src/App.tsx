@@ -4,6 +4,7 @@ import Centers from './pages/Centers';
 import Dashboard from './pages/Dashboard';
 import ImportExcel from './pages/ImportExcel';
 import ReviewErrors from './pages/ReviewErrors';
+import RenewalImport from './pages/RenewalImport';
 import Subscriptions from './pages/Subscriptions';
 
 export default function App() {
@@ -27,6 +28,8 @@ export default function App() {
         return <Subscriptions />;
       case 'import-excel':
         return <ImportExcel />;
+      case 'renewal-import':
+        return <RenewalImport />;
       case 'review-errors':
         return <ReviewErrors />;
       case 'dashboard':

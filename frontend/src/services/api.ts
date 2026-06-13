@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type {
   Center,
+  ExcelImportRowsResponse,
   ExcelPreviewResponse,
   ImportCommitResponse,
   ImportCommitRow,
@@ -57,11 +58,28 @@ export async function getSubscriptions(params: {
   return response.data;
 }
 
+export async function getSubscription(id: string) {
+  const response = await api.get<Subscription>(`/subscriptions/${encodeURIComponent(id)}`);
+  return response.data;
+}
+
 export async function uploadImportPreview(file: File) {
   const formData = new FormData();
   formData.append('file', file);
 
   const response = await api.post<ExcelPreviewResponse>('/imports/preview', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return response.data;
+}
+
+export async function uploadImportRows(file: File) {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await api.post<ExcelImportRowsResponse>('/imports/read', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },

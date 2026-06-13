@@ -20,6 +20,13 @@ export type ExcelPreviewResponse = {
   preview_rows: number;
 };
 
+export type ExcelImportRowsResponse = {
+  filename: string;
+  columns: string[];
+  rows: ExcelPreviewRow[];
+  total_rows: number;
+};
+
 export type ImportValidationRowStatus = 'Review Required' | 'New' | 'Renewal';
 
 export type ImportValidationRow = {
@@ -82,7 +89,7 @@ export type Center = {
   CoordinatorEmail?: string | null;
 };
 
-export type Subscription = {
+export type Subscription = ExcelPreviewRow & {
   Subscription_No?: string;
   Receipt_No?: string | null;
   Subscription_Type?: string | null;

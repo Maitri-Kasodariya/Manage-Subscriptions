@@ -1,5 +1,6 @@
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import BusinessIcon from '@mui/icons-material/Business';
+import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -18,7 +19,7 @@ import {
 } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 
-export type AppPage = 'dashboard' | 'centers' | 'subscriptions' | 'import-excel' | 'review-errors';
+export type AppPage = 'dashboard' | 'centers' | 'subscriptions' | 'import-excel' | 'renewal-import' | 'review-errors';
 
 type NavigationItem = {
   id: AppPage;
@@ -33,6 +34,7 @@ const navigationItems: NavigationItem[] = [
   { id: 'centers', label: 'Centers', icon: <BusinessIcon /> },
   { id: 'subscriptions', label: 'Subscriptions', icon: <AssessmentIcon /> },
   { id: 'import-excel', label: 'Import Excel', icon: <UploadFileIcon /> },
+  { id: 'renewal-import', label: 'Renewal Import', icon: <CompareArrowsIcon /> },
   { id: 'review-errors', label: 'Review Errors', icon: <ErrorOutlineIcon /> },
 ];
 
