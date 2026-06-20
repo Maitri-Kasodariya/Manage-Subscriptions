@@ -4,6 +4,7 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import MenuIcon from '@mui/icons-material/Menu';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   AppBar,
@@ -26,6 +27,7 @@ export type AppPage =
   | 'import-excel'
   | 'renewal-import'
   | 'review-errors'
+  | 'report-generation'
   | 'create-center'
   | 'create-subscription'
   | 'edit-center'
@@ -46,6 +48,7 @@ const navigationItems: NavigationItem[] = [
   { id: 'import-excel', label: 'Import Excel', icon: <UploadFileIcon /> },
   { id: 'renewal-import', label: 'Renewal Import', icon: <CompareArrowsIcon /> },
   { id: 'review-errors', label: 'Review Errors', icon: <ErrorOutlineIcon /> },
+  { id: 'report-generation', label: 'Report Generation', icon: <PictureAsPdfIcon /> },
 ];
 
 const pageLabels: Record<AppPage, string> = {
@@ -55,6 +58,7 @@ const pageLabels: Record<AppPage, string> = {
   'import-excel': 'Import Excel',
   'renewal-import': 'Renewal Import',
   'review-errors': 'Review Errors',
+  'report-generation': 'Report Generation',
   'create-center': 'Create Center',
   'create-subscription': 'Create Subscription',
   'edit-center': 'Edit Center',

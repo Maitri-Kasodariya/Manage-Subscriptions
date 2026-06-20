@@ -5,6 +5,7 @@ import CreateRecord from './pages/CreateRecord';
 import Dashboard from './pages/Dashboard';
 import ImportExcel from './pages/ImportExcel';
 import ReviewErrors from './pages/ReviewErrors';
+import ReportGeneration from './pages/ReportGeneration';
 import RenewalImport from './pages/RenewalImport';
 import Subscriptions from './pages/Subscriptions';
 
@@ -18,6 +19,7 @@ export default function App() {
       'import-excel',
       'renewal-import',
       'review-errors',
+      'report-generation',
       'create-center',
       'create-subscription',
       'edit-center',
@@ -48,6 +50,8 @@ export default function App() {
         return <RenewalImport />;
       case 'review-errors':
         return <ReviewErrors />;
+      case 'report-generation':
+        return <ReportGeneration />;
       case 'create-center':
         return <CreateRecord recordType="center" />;
       case 'create-subscription':
