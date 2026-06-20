@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,14 +24,24 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 
 PAGE_SIZE = landscape(A4)
 PAGE_WIDTH, PAGE_HEIGHT = PAGE_SIZE
+LABEL_PAGE_SIZE = A4
+LABEL_PAGE_WIDTH, LABEL_PAGE_HEIGHT = LABEL_PAGE_SIZE
+LABEL_WIDTH = 63.5 * mm
+LABEL_HEIGHT = 46.6 * mm
+LABEL_PRINT_INSET = 1.4 * mm
 LEFT_MARGIN = 28
 RIGHT_MARGIN = 28
 TOP_MARGIN = 24
 BOTTOM_MARGIN = 22
-ROW_HEIGHT = 24
-MAX_ROWS_PER_PAGE = 16
+ROW_HEIGHT = 28
+MAX_ROWS_PER_PAGE = 14
 DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
+LABELS_PER_PAGE = 18
+LABEL_COLUMNS = 3
+LABEL_ROWS = 6
+LABEL_GAP_X = (LABEL_PAGE_WIDTH - (LABEL_COLUMNS * LABEL_WIDTH)) / (LABEL_COLUMNS + 1)
+LABEL_GAP_Y = (LABEL_PAGE_HEIGHT - (LABEL_ROWS * LABEL_HEIGHT)) / (LABEL_ROWS + 1)
 
 
 def clean_text(value: Any) -> str:
@@ -161,6 +172,11 @@ def load_subscriptions_for_centers(
                 [MName],
                 [LName],
                 [Sub_ExpDate],
+                [Address],
+                [City],
+                [State],
+                [Country],
+                [Pin],
                 [PhoneNo],
                 [MobileNo],
                 [AbbL],
@@ -179,9 +195,6 @@ def load_subscriptions_for_centers(
             continue
         if subscription_center in center_keys:
             filtered_rows.append(row_dict)
-            continue
-        if any(center_key and center_key in subscription_center for center_key in center_keys):
-            filtered_rows.append(row_dict)
     return sorted(filtered_rows, key=subscription_sort_key)
 
 
@@ -198,10 +211,7 @@ def group_subscriptions_by_center(
     for center in centers:
         center_name = clean_text(center.get("Center"))
         center_key = center_name.lower()
-        rows = exact_map.get(center_key)
-        if rows is None:
-            rows = [row for row in subscriptions if center_key and center_key in clean_text(row.get("Center")).lower()]
-        grouped[center_name] = rows
+        grouped[center_name] = exact_map.get(center_key, [])
     return grouped
 
 
@@ -295,35 +305,35 @@ def draw_center_page(
         count_labels.append("Blank")
 
     for label in count_labels:
-        draw_text(pdf, x_left + 10, count_y, f"{label}:-", size=9, bold=True)
-        draw_text(pdf, x_left + 82, count_y, str(abb_counts.get(label, 0)), size=9)
+        draw_text(pdf, x_left + 10, count_y, f"{label}:-", size=10, bold=True)
+        draw_text(pdf, x_left + 82, count_y, str(abb_counts.get(label, 0)), size=10)
         pdf.line(x_left + 10, count_y - 3, x_left + 130, count_y - 3)
         count_y -= 16
-    draw_text(pdf, x_left + 10, count_y - 2, "Total:-", size=9, bold=True)
-    draw_text(pdf, x_left + 82, count_y - 2, str(len(all_center_rows)), size=9)
+    draw_text(pdf, x_left + 10, count_y - 2, "Total:-", size=10, bold=True)
+    draw_text(pdf, x_left + 82, count_y - 2, str(len(all_center_rows)), size=10)
 
-    draw_text(pdf, PAGE_WIDTH / 2, y_top - 46, "!!! JAI BABA SWAMI !!!", size=11, bold=True, align="center")
+    draw_text(pdf, PAGE_WIDTH / 2, y_top - 46, "!!! JAI BABA SWAMI !!!", size=12, bold=True, align="center")
     draw_text(
         pdf,
         PAGE_WIDTH / 2,
         y_top - 72,
         f"MadhuChaitanya Subscriber's list - {report_period.upper()}",
-        size=12,
+        size=13,
         bold=True,
         italic=True,
         align="center",
     )
 
-    draw_text(pdf, x_right - 225, y_top - 6, delivered_from, size=10, bold=True)
-    draw_text(pdf, x_right - 225, y_top - 28, delivered_at, size=10, bold=True)
-    draw_text(pdf, x_right - 225, y_top - 50, transport, size=10, bold=True)
-    draw_text(pdf, x_right, y_top - 75, format_generated_date(generated_date), size=10, align="right")
+    draw_text(pdf, x_right - 225, y_top - 6, delivered_from, size=11, bold=True)
+    draw_text(pdf, x_right - 225, y_top - 28, delivered_at, size=11, bold=True)
+    draw_text(pdf, x_right - 225, y_top - 50, transport, size=11, bold=True)
+    draw_text(pdf, x_right, y_top - 75, format_generated_date(generated_date), size=11, align="right")
 
     center_header_y = y_top - 88
     pdf.rect(x_left, center_header_y - 28, 145, 28)
-    draw_text(pdf, x_left + 4, center_header_y - 18, "CENTRE NAME:-", size=10, bold=True)
-    draw_text(pdf, x_left + 150, center_header_y - 18, center_name, size=10, bold=True)
-    draw_text(pdf, x_right, center_header_y - 20, f"Page {page_number} of {total_pages}", size=10, align="right")
+    draw_text(pdf, x_left + 4, center_header_y - 18, "CENTRE NAME:-", size=11, bold=True)
+    draw_text(pdf, x_left + 150, center_header_y - 18, center_name, size=11, bold=True)
+    draw_text(pdf, x_right, center_header_y - 20, f"Page {page_number} of {total_pages}", size=11, align="right")
     pdf.line(x_left, center_header_y - 30, x_right, center_header_y - 30)
 
     table_top = center_header_y - 32
@@ -340,7 +350,7 @@ def draw_center_page(
             x_positions[index] + col_widths[index] / 2,
             header_y,
             header,
-            size=10,
+            size=11,
             bold=True,
             align="center",
         )
@@ -355,10 +365,10 @@ def draw_center_page(
         expiry_date = parse_date_value(row.get("Sub_ExpDate"))
         end_date_text = format_end_date(expiry_date, cutoff_date)
         phone_no, mobile_no = contact_values(row)
-        draw_text(pdf, x_positions[0] + col_widths[0] - 6, y - 8, str(row_index), size=8, bold=True, align="right")
-        draw_text(pdf, x_positions[1] + 4, y - 8, clean_text(row.get("Subscription_No")), size=8, bold=True)
-        draw_text(pdf, x_positions[2] + 4, y - 8, clean_text(row.get("Language")), size=8, bold=True)
-        draw_wrapped_text(pdf, x_positions[3] + 4, y - 8, subscriber_name(row), col_widths[3] - 8, size=8, bold=True)
+        draw_text(pdf, x_positions[0] + col_widths[0] - 6, y - 9, str(row_index), size=9, bold=True, align="right")
+        draw_text(pdf, x_positions[1] + 4, y - 9, clean_text(row.get("Subscription_No")), size=9, bold=True)
+        draw_text(pdf, x_positions[2] + 4, y - 9, clean_text(row.get("Language")), size=9, bold=True)
+        draw_wrapped_text(pdf, x_positions[3] + 4, y - 9, subscriber_name(row), col_widths[3] - 8, size=9, bold=True)
         if end_date_text in SPECIAL_END_DATE_LABELS:
             pdf.setDash()
             pdf.setFillColor(colors.lightgrey)
@@ -369,19 +379,187 @@ def draw_center_page(
         draw_text(
             pdf,
             x_positions[4] + col_widths[4] / 2,
-            y - 8,
+            y - 9,
             end_date_text,
-            size=8,
+            size=9,
             bold=True,
             align="center",
         )
-        draw_text(pdf, x_positions[5] + 4, y - 8, phone_no, size=8, bold=True)
-        draw_text(pdf, x_positions[6] + 4, y - 8, mobile_no, size=8, bold=True)
+        draw_text(pdf, x_positions[5] + 4, y - 9, phone_no, size=9, bold=True)
+        draw_text(pdf, x_positions[6] + 4, y - 9, mobile_no, size=9, bold=True)
         y -= ROW_HEIGHT
 
     pdf.line(x_left, y + 8, x_right, y + 8)
     pdf.setDash()
     pdf.showPage()
+
+
+def label_address_text(row: dict[str, Any]) -> str:
+    address = clean_text(row.get("Address"))
+    city = clean_text(row.get("City"))
+    pin = clean_text(row.get("Pin"))
+    city_pin = f"{city} - {pin}".strip(" -")
+    return ", ".join(part for part in [address, city_pin] if part)
+
+
+def label_state_nation_text(row: dict[str, Any]) -> str:
+    state = clean_text(row.get("State"))
+    country = clean_text(row.get("Country"))
+    return ", ".join(part for part in [state, country] if part)
+
+
+def draw_label_text(
+    pdf: canvas.Canvas,
+    x: float,
+    y: float,
+    text_value: str,
+    size: int = 7,
+    bold: bool = False,
+) -> None:
+    draw_text(pdf, x, y, text_value, size=size, bold=bold)
+
+
+def draw_label_wrapped_text(
+    pdf: canvas.Canvas,
+    x: float,
+    y: float,
+    text_value: str,
+    max_width: float,
+    size: int = 7,
+    bold: bool = False,
+    max_lines: int = 2,
+    line_gap: int = 9,
+) -> int:
+    words = clean_text(text_value).split()
+    lines: list[str] = []
+    current = ""
+    font = "Times-Bold" if bold else "Times-Roman"
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if pdf.stringWidth(candidate, font, size) <= max_width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+        current = word
+        if len(lines) == max_lines - 1:
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+
+    for index, line in enumerate(lines):
+        draw_label_text(pdf, x, y - (index * line_gap), line, size=size, bold=bold)
+    return len(lines)
+
+
+def draw_subscription_label(
+    pdf: canvas.Canvas,
+    row: dict[str, Any],
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    label_text: str,
+    cutoff_date: date,
+) -> None:
+    top_center_line = y + height - 18
+    top_subscription_line = y + height - 32
+    bottom_status_line = y + 26
+    bottom_phone_line = y + 10
+
+    pdf.setLineWidth(0.35)
+    pdf.setDash(1, 3)
+    pdf.setStrokeColor(colors.black)
+    pdf.rect(x, y, width, height)
+    pdf.line(x, top_center_line, x + width, top_center_line)
+    pdf.line(x, top_subscription_line, x + width, top_subscription_line)
+    pdf.line(x, bottom_status_line, x + width, bottom_status_line)
+    pdf.line(x, bottom_phone_line, x + width, bottom_phone_line)
+    pdf.setDash()
+    pdf.setLineWidth(0.8)
+
+    watermark = clean_text(row.get("AbbL"))
+    if watermark:
+        pdf.saveState()
+        pdf.setFillColor(colors.Color(0, 0, 0, alpha=0.28))
+        pdf.setFont("Times-Bold", 48)
+        pdf.drawCentredString(x + width / 2, y + height / 2 - 18, watermark)
+        pdf.restoreState()
+
+    center = clean_text(row.get("Center"))
+    subscription_no = clean_text(row.get("Subscription_No"))
+    language = clean_text(row.get("Language"))
+    expiry_date = parse_date_value(row.get("Sub_ExpDate"))
+    phone_no, mobile_no = contact_values(row)
+
+    draw_label_text(pdf, x + 6, y + height - 11, "Center :-", size=7)
+    draw_label_text(pdf, x + 46, y + height - 11, center, size=6, bold=True)
+    draw_label_text(pdf, x + 10, y + height - 25, f"Sub# {subscription_no}", size=7, bold=True)
+    draw_label_text(pdf, x + width / 2 - 20, y + height - 25, f"Lang :- {language}", size=7, bold=True)
+
+    current_y = y + height - 40
+    draw_label_wrapped_text(pdf, x + 8, current_y, subscriber_name(row), width - 16, size=6, bold=True, max_lines=1)
+    current_y -= 13
+    draw_label_wrapped_text(
+        pdf,
+        x + 8,
+        current_y,
+        label_address_text(row),
+        width - 16,
+        size=6,
+        bold=True,
+        max_lines=3,
+        line_gap=7,
+    )
+    state_nation = label_state_nation_text(row)
+
+    if state_nation:
+        draw_label_wrapped_text(pdf, x + 8, y + 32, state_nation, width - 90, size=6, bold=True, max_lines=1)
+    draw_label_text(pdf, x + width - 72, y + 32, label_text, size=10)
+    draw_label_text(pdf, x + 10, y + 15, f"End:- {format_report_date(expiry_date)}", size=7)
+    draw_label_text(pdf, x + width - 82, y + 15, "subscription valid", size=7)
+    draw_label_text(pdf, x + 12, y + 3, f"Tel :- {phone_no}", size=6)
+    draw_label_text(pdf, x + width / 2 + 4, y + 3, f"Tel :- {mobile_no}", size=6)
+
+
+def build_center_labels_pdf(
+    db: Session,
+    delivered_from: str,
+    subscription_end_date: date,
+    label_text: str,
+) -> bytes:
+    centers = load_centers(db, delivered_from)
+    if not centers:
+        raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom containing {delivered_from}")
+
+    subscriptions = load_subscriptions_for_centers(db, centers, subscription_end_date)
+    if not subscriptions:
+        raise HTTPException(status_code=404, detail="No valid subscription records found for these filters.")
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=LABEL_PAGE_SIZE)
+
+    for index, row in enumerate(subscriptions):
+        slot = index % LABELS_PER_PAGE
+        if index > 0 and slot == 0:
+            pdf.showPage()
+        column = slot % LABEL_COLUMNS
+        row_index = slot // LABEL_COLUMNS
+        slot_x = LABEL_GAP_X + column * (LABEL_WIDTH + LABEL_GAP_X)
+        slot_y = LABEL_PAGE_HEIGHT - LABEL_GAP_Y - LABEL_HEIGHT - row_index * (LABEL_HEIGHT + LABEL_GAP_Y)
+        draw_subscription_label(
+            pdf,
+            row,
+            slot_x + LABEL_PRINT_INSET,
+            slot_y + LABEL_PRINT_INSET,
+            LABEL_WIDTH - (LABEL_PRINT_INSET * 2),
+            LABEL_HEIGHT - (LABEL_PRINT_INSET * 2),
+            label_text,
+            subscription_end_date,
+        )
+
+    pdf.save()
+    return buffer.getvalue()
 
 
 def build_center_listing_pdf(
@@ -458,6 +636,39 @@ def center_listing_report_pdf(
         raise HTTPException(status_code=500, detail=f"Unable to generate report: {exc}") from exc
 
     filename = f"{filename_slug(delivered_from)}-{filename_slug(report_period)}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{quote(filename)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/center-labels/pdf")
+def center_labels_report_pdf(
+    delivered_from: str = Query(..., min_length=1),
+    subscription_end_date: date = Query(...),
+    label_text: str = Query(default="MJ26", min_length=1),
+    disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        pdf_bytes = build_center_labels_pdf(
+            db=db,
+            delivered_from=delivered_from.strip(),
+            subscription_end_date=subscription_end_date,
+            label_text=label_text.strip(),
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while generating labels: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate labels: {exc}") from exc
+
+    filename = f"{filename_slug(delivered_from)}-labels-{filename_slug(label_text)}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

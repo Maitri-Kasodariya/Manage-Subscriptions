@@ -214,3 +214,18 @@ export function centerListingReportPdfUrl(params: {
 
   return `${api.defaults.baseURL}/reports/center-listing/pdf?${query.toString()}`;
 }
+
+export function centerLabelsReportPdfUrl(params: {
+  delivered_from: string;
+  subscription_end_date: string;
+  label_text: string;
+  disposition?: 'inline' | 'attachment';
+}) {
+  const query = new URLSearchParams();
+  query.set('delivered_from', params.delivered_from);
+  query.set('subscription_end_date', params.subscription_end_date);
+  query.set('label_text', params.label_text);
+  query.set('disposition', params.disposition ?? 'inline');
+
+  return `${api.defaults.baseURL}/reports/center-labels/pdf?${query.toString()}`;
+}

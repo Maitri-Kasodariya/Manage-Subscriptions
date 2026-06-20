@@ -17,22 +17,35 @@ import {
 } from '@mui/material';
 import { useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { centerListingReportPdfUrl } from '../services/api';
+import { centerLabelsReportPdfUrl, centerListingReportPdfUrl } from '../services/api';
 
 export default function ReportGeneration() {
   const [reportType, setReportType] = useState('center-listing');
   const [deliveredFrom, setDeliveredFrom] = useState('');
   const [reportPeriod, setReportPeriod] = useState('MAY JUNE 2026');
   const [subscriptionEndDate, setSubscriptionEndDate] = useState('');
+  const [labelText, setLabelText] = useState('MJ26');
   const [previewUrl, setPreviewUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const canGenerate = useMemo(
-    () => deliveredFrom.trim() && reportPeriod.trim() && subscriptionEndDate,
-    [deliveredFrom, reportPeriod, subscriptionEndDate],
+    () =>
+      deliveredFrom.trim() &&
+      subscriptionEndDate &&
+      (reportType === 'center-labels' ? labelText.trim() : reportPeriod.trim()),
+    [deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate],
   );
 
   function buildUrl(disposition: 'inline' | 'attachment') {
+    if (reportType === 'center-labels') {
+      return centerLabelsReportPdfUrl({
+        delivered_from: deliveredFrom.trim(),
+        subscription_end_date: subscriptionEndDate,
+        label_text: labelText.trim(),
+        disposition,
+      });
+    }
+
     return centerListingReportPdfUrl({
       delivered_from: deliveredFrom.trim(),
       report_period: reportPeriod.trim(),
@@ -44,8 +57,9 @@ export default function ReportGeneration() {
   function validate() {
     const missing = [];
     if (!deliveredFrom.trim()) missing.push('Delivered From');
-    if (!reportPeriod.trim()) missing.push('Report Period');
     if (!subscriptionEndDate) missing.push('Subscription End Date');
+    if (reportType === 'center-listing' && !reportPeriod.trim()) missing.push('Report Period');
+    if (reportType === 'center-labels' && !labelText.trim()) missing.push('Label Text');
 
     if (missing.length > 0) {
       setError(`Please fill: ${missing.join(', ')}`);
@@ -92,6 +106,7 @@ export default function ReportGeneration() {
               <InputLabel>Report Type</InputLabel>
               <Select label="Report Type" value={reportType} onChange={(event) => setReportType(event.target.value)}>
                 <MenuItem value="center-listing">Center Listing Report</MenuItem>
+                <MenuItem value="center-labels">Center Labels</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -106,17 +121,32 @@ export default function ReportGeneration() {
               fullWidth
             />
           </Grid>
-          <Grid item xs={12} md={3}>
-            <TextField
-              label="Report Period"
-              size="small"
-              value={reportPeriod}
-              onChange={(event) => setReportPeriod(event.target.value)}
-              placeholder="MAY JUNE 2026"
-              required
-              fullWidth
-            />
-          </Grid>
+          {reportType === 'center-listing' && (
+            <Grid item xs={12} md={3}>
+              <TextField
+                label="Report Period"
+                size="small"
+                value={reportPeriod}
+                onChange={(event) => setReportPeriod(event.target.value)}
+                placeholder="MAY JUNE 2026"
+                required
+                fullWidth
+              />
+            </Grid>
+          )}
+          {reportType === 'center-labels' && (
+            <Grid item xs={12} md={3}>
+              <TextField
+                label="Label Text"
+                size="small"
+                value={labelText}
+                onChange={(event) => setLabelText(event.target.value)}
+                placeholder="MJ26"
+                required
+                fullWidth
+              />
+            </Grid>
+          )}
           <Grid item xs={12} md={3}>
             <TextField
               label="Subscription End Date"
