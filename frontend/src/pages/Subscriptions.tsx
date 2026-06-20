@@ -38,45 +38,8 @@ import type { Subscription } from '../types/api';
 
 type FilterCondition = 'AND' | 'OR';
 type FilterOperator = 'contains' | 'equals' | 'starts_with' | 'ends_with' | 'fuzzy' | 'before' | 'after';
-type FilterField =
-  | 'Subscription_No'
-  | 'Receipt_No'
-  | 'Subscription_Type'
-  | 'Language'
-  | 'Title'
-  | 'FName'
-  | 'MName'
-  | 'LName'
-  | 'Center'
-  | 'City'
-  | 'State'
-  | 'Country'
-  | 'Pin'
-  | 'MobileNo'
-  | 'Sub_StartDate'
-  | 'Sub_ExpDate'
-  | 'ACC'
-  | 'SubStopStatus';
-
-type SubscriptionColumn =
-  | 'Subscription_No'
-  | 'Receipt_No'
-  | 'Subscription_Type'
-  | 'Language'
-  | 'Title'
-  | 'FName'
-  | 'MName'
-  | 'LName'
-  | 'Center'
-  | 'City'
-  | 'State'
-  | 'Country'
-  | 'Pin'
-  | 'MobileNo'
-  | 'Sub_StartDate'
-  | 'Sub_ExpDate'
-  | 'ACC'
-  | 'SubStopStatus';
+type SubscriptionColumn = keyof Subscription & string;
+type FilterField = SubscriptionColumn;
 
 type SubscriptionFilter = {
   id: number;
@@ -87,26 +50,69 @@ type SubscriptionFilter = {
   threshold: number;
 };
 
-const filterFields: Array<{ value: FilterField; label: string; kind: 'text' | 'date' }> = [
-  { value: 'Subscription_No', label: 'Subscription_No', kind: 'text' },
-  { value: 'Receipt_No', label: 'Receipt_No', kind: 'text' },
-  { value: 'Subscription_Type', label: 'Subscription_Type', kind: 'text' },
-  { value: 'Language', label: 'Language', kind: 'text' },
-  { value: 'Title', label: 'Title', kind: 'text' },
-  { value: 'FName', label: 'FName', kind: 'text' },
-  { value: 'MName', label: 'MName', kind: 'text' },
-  { value: 'LName', label: 'LName', kind: 'text' },
-  { value: 'Center', label: 'Center', kind: 'text' },
-  { value: 'City', label: 'City', kind: 'text' },
-  { value: 'State', label: 'State', kind: 'text' },
-  { value: 'Country', label: 'Country', kind: 'text' },
-  { value: 'Pin', label: 'Pin', kind: 'text' },
-  { value: 'MobileNo', label: 'MobileNo', kind: 'text' },
-  { value: 'Sub_StartDate', label: 'Sub_StartDate', kind: 'date' },
-  { value: 'Sub_ExpDate', label: 'Sub_ExpDate', kind: 'date' },
-  { value: 'ACC', label: 'ACC', kind: 'text' },
-  { value: 'SubStopStatus', label: 'SubStopStatus', kind: 'text' },
-];
+const subscriptionColumns = [
+  'Subscription_No',
+  'Receipt_No',
+  'Subscription_Type',
+  'Renewal_No',
+  'Language',
+  'Title',
+  'FName',
+  'MName',
+  'LName',
+  'Address',
+  'Center',
+  'City',
+  'State',
+  'Country',
+  'Pin',
+  'Contact_Person',
+  'PhoneNo',
+  'MobileNo',
+  'Booked_at_center',
+  'Subscription_No_of_year',
+  'Sub_StartDate',
+  'Sub_ExpDate',
+  'Sub_NoOfCopies',
+  'Copy_Issued',
+  'Comments',
+  'Remarks',
+  'ACC',
+  'Remarks2',
+  'Remarks3',
+  'DeliveredAt',
+  'DeliveredFrom',
+  'Transport',
+  'AbbL',
+  'AbblLastCopy',
+  'SubStopStatus',
+  'SubStopComment',
+  'ReceiptDate',
+  'LoginUser',
+  'LastUpdatedDate',
+  'SadhakEmailid',
+  'MCCordName',
+  'MCCordPhno',
+  'MCCordEmailid',
+  'DataVerificationLogin',
+  'DataVerificationDate',
+] as const satisfies readonly SubscriptionColumn[];
+
+const dateColumns = new Set<SubscriptionColumn>([
+  'Sub_StartDate',
+  'Sub_ExpDate',
+  'ReceiptDate',
+  'LastUpdatedDate',
+  'DataVerificationDate',
+]);
+
+const filterFields: Array<{ value: FilterField; label: string; kind: 'text' | 'date' }> = subscriptionColumns.map(
+  (column) => ({
+    value: column,
+    label: column,
+    kind: dateColumns.has(column) ? 'date' : 'text',
+  }),
+);
 
 const textOperators: Array<{ value: FilterOperator; label: string }> = [
   { value: 'contains', label: 'Contains' },
@@ -124,26 +130,10 @@ const dateOperators: Array<{ value: FilterOperator; label: string }> = [
 
 const pageSizeOptions = [20, 50, 100];
 
-const columnOptions: Array<{ value: SubscriptionColumn; label: string }> = [
-  { value: 'Subscription_No', label: 'Subscription' },
-  { value: 'Receipt_No', label: 'Receipt' },
-  { value: 'Subscription_Type', label: 'Type' },
-  { value: 'Language', label: 'Language' },
-  { value: 'Title', label: 'Title' },
-  { value: 'FName', label: 'First Name' },
-  { value: 'MName', label: 'Middle Name' },
-  { value: 'LName', label: 'Last Name' },
-  { value: 'Center', label: 'Center' },
-  { value: 'City', label: 'City' },
-  { value: 'State', label: 'State' },
-  { value: 'Country', label: 'Country' },
-  { value: 'Pin', label: 'PIN' },
-  { value: 'MobileNo', label: 'Mobile' },
-  { value: 'Sub_StartDate', label: 'Start Date' },
-  { value: 'Sub_ExpDate', label: 'Expiry Date' },
-  { value: 'ACC', label: 'Account' },
-  { value: 'SubStopStatus', label: 'Status' },
-];
+const columnOptions: Array<{ value: SubscriptionColumn; label: string }> = subscriptionColumns.map((column) => ({
+  value: column,
+  label: column,
+}));
 
 const defaultSelectedColumns: SubscriptionColumn[] = [
   'Subscription_No',
