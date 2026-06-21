@@ -1,4 +1,6 @@
 import DownloadIcon from '@mui/icons-material/Download';
+import AddIcon from '@mui/icons-material/Add';
+import DeleteIcon from '@mui/icons-material/Delete';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import {
@@ -7,6 +9,7 @@ import {
   Button,
   FormControl,
   Grid,
+  IconButton,
   InputLabel,
   MenuItem,
   Paper,
@@ -17,16 +20,35 @@ import {
 } from '@mui/material';
 import { useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { centerLabelsReportPdfUrl, centerListingReportPdfUrl, handDeliveryReportPdfUrl } from '../services/api';
+import {
+  centerLabelsReportPdfUrl,
+  centerListingReportPdfUrl,
+  courierSummaryReportPdfUrl,
+  handDeliveryReportPdfUrl,
+} from '../services/api';
 
-type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery';
+type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery' | 'courier-summary';
+type FilterCondition = 'AND' | 'OR';
+type SummaryFilterOperator = 'equals' | 'not_equals';
+type SummaryFilter = {
+  id: number;
+  condition: FilterCondition;
+  operator: SummaryFilterOperator;
+  value: string;
+};
+
+function createSummaryFilter(id: number): SummaryFilter {
+  return { id, condition: 'AND', operator: 'equals', value: '' };
+}
 
 export default function ReportGeneration() {
   const [reportType, setReportType] = useState<ReportType>('center-listing');
   const [deliveredFrom, setDeliveredFrom] = useState('');
-  const [reportPeriod, setReportPeriod] = useState('MAY JUNE 2026');
+  const [reportPeriod, setReportPeriod] = useState('');
   const [subscriptionEndDate, setSubscriptionEndDate] = useState('');
   const [labelText, setLabelText] = useState('MJ26');
+  const [topRightText, setTopRightText] = useState('');
+  const [transportFilters, setTransportFilters] = useState<SummaryFilter[]>([createSummaryFilter(1)]);
   const [previewUrl, setPreviewUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -34,8 +56,21 @@ export default function ReportGeneration() {
     () =>
       deliveredFrom.trim() &&
       subscriptionEndDate &&
-      (reportType === 'center-labels' ? labelText.trim() : reportPeriod.trim()),
-    [deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate],
+      (reportType === 'center-labels' ? labelText.trim() : reportPeriod.trim()) &&
+      (reportType === 'courier-summary' ? topRightText.trim() : true),
+    [deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate, topRightText],
+  );
+
+  const activeTransportFilters = useMemo(
+    () =>
+      transportFilters
+        .filter((filter) => filter.value.trim())
+        .map((filter, index) => ({
+          condition: index === 0 ? 'AND' : filter.condition,
+          operator: filter.operator,
+          value: filter.value.trim(),
+        })),
+    [transportFilters],
   );
 
   function buildUrl(disposition: 'inline' | 'attachment') {
@@ -57,6 +92,17 @@ export default function ReportGeneration() {
       });
     }
 
+    if (reportType === 'courier-summary') {
+      return courierSummaryReportPdfUrl({
+        delivered_from: deliveredFrom.trim(),
+        report_period: reportPeriod.trim(),
+        subscription_end_date: subscriptionEndDate,
+        top_right_text: topRightText.trim(),
+        transport_filters: activeTransportFilters.length > 0 ? JSON.stringify(activeTransportFilters) : undefined,
+        disposition,
+      });
+    }
+
     return centerListingReportPdfUrl({
       delivered_from: deliveredFrom.trim(),
       report_period: reportPeriod.trim(),
@@ -71,6 +117,7 @@ export default function ReportGeneration() {
     if (!subscriptionEndDate) missing.push('Subscription End Date');
     if (reportType !== 'center-labels' && !reportPeriod.trim()) missing.push('Report Period');
     if (reportType === 'center-labels' && !labelText.trim()) missing.push('Label Text');
+    if (reportType === 'courier-summary' && !topRightText.trim()) missing.push('Top Right Text');
 
     if (missing.length > 0) {
       setError(`Please fill: ${missing.join(', ')}`);
@@ -89,6 +136,23 @@ export default function ReportGeneration() {
   function handleDownload() {
     if (!validate()) return;
     window.open(buildUrl('attachment'), '_blank', 'noopener,noreferrer');
+  }
+
+  function updateTransportFilter(id: number, patch: Partial<SummaryFilter>) {
+    setTransportFilters((currentFilters) =>
+      currentFilters.map((filter) => (filter.id === id ? { ...filter, ...patch } : filter)),
+    );
+  }
+
+  function addTransportFilter() {
+    setTransportFilters((currentFilters) => [...currentFilters, createSummaryFilter(Date.now())]);
+  }
+
+  function removeTransportFilter(id: number) {
+    setTransportFilters((currentFilters) => {
+      if (currentFilters.length === 1) return [createSummaryFilter(Date.now())];
+      return currentFilters.filter((filter) => filter.id !== id);
+    });
   }
 
   return (
@@ -123,6 +187,7 @@ export default function ReportGeneration() {
                 <MenuItem value="center-listing">Center Listing Report</MenuItem>
                 <MenuItem value="center-labels">Center Labels</MenuItem>
                 <MenuItem value="hand-delivery">Hand Delivery</MenuItem>
+                <MenuItem value="courier-summary">Courier Summary</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -163,6 +228,19 @@ export default function ReportGeneration() {
               />
             </Grid>
           )}
+          {reportType === 'courier-summary' && (
+            <Grid item xs={12} md={3}>
+              <TextField
+                label="Top Right Text"
+                size="small"
+                value={topRightText}
+                onChange={(event) => setTopRightText(event.target.value)}
+                placeholder="LALJI MULJI"
+                required
+                fullWidth
+              />
+            </Grid>
+          )}
           <Grid item xs={12} md={3}>
             <TextField
               label="Subscription End Date"
@@ -175,6 +253,67 @@ export default function ReportGeneration() {
               fullWidth
             />
           </Grid>
+          {reportType === 'courier-summary' && (
+            <Grid item xs={12}>
+              <Stack spacing={1}>
+                <Typography variant="subtitle2">Transport Filters</Typography>
+                {transportFilters.map((filter, index) => (
+                  <Grid container spacing={1.5} key={filter.id} alignItems="center">
+                    <Grid item xs={12} md={2}>
+                      <FormControl size="small" fullWidth disabled={index === 0}>
+                        <InputLabel>Logic</InputLabel>
+                        <Select
+                          label="Logic"
+                          value={filter.condition}
+                          onChange={(event) =>
+                            updateTransportFilter(filter.id, { condition: event.target.value as FilterCondition })
+                          }
+                        >
+                          <MenuItem value="AND">AND</MenuItem>
+                          <MenuItem value="OR">OR</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid item xs={12} md={2.5}>
+                      <FormControl size="small" fullWidth>
+                        <InputLabel>Operator</InputLabel>
+                        <Select
+                          label="Operator"
+                          value={filter.operator}
+                          onChange={(event) =>
+                            updateTransportFilter(filter.id, { operator: event.target.value as SummaryFilterOperator })
+                          }
+                        >
+                          <MenuItem value="equals">Equals</MenuItem>
+                          <MenuItem value="not_equals">Not equal</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid item xs={12} md={6.5}>
+                      <TextField
+                        label="Transport"
+                        size="small"
+                        value={filter.value}
+                        onChange={(event) => updateTransportFilter(filter.id, { value: event.target.value })}
+                        placeholder="Example: LALJI MULJI, SPEED POST"
+                        fullWidth
+                      />
+                    </Grid>
+                    <Grid item xs={12} md={1}>
+                      <IconButton aria-label="Remove transport filter" onClick={() => removeTransportFilter(filter.id)}>
+                        <DeleteIcon />
+                      </IconButton>
+                    </Grid>
+                  </Grid>
+                ))}
+                <Box>
+                  <Button startIcon={<AddIcon />} onClick={addTransportFilter}>
+                    Add Transport Filter
+                  </Button>
+                </Box>
+              </Stack>
+            </Grid>
+          )}
         </Grid>
       </Paper>
 

@@ -246,3 +246,24 @@ export function handDeliveryReportPdfUrl(params: {
 
   return `${api.defaults.baseURL}/reports/hand-delivery/pdf?${query.toString()}`;
 }
+
+export function courierSummaryReportPdfUrl(params: {
+  delivered_from: string;
+  report_period: string;
+  subscription_end_date: string;
+  top_right_text: string;
+  transport_filters?: string;
+  generated_date?: string;
+  disposition?: 'inline' | 'attachment';
+}) {
+  const query = new URLSearchParams();
+  query.set('delivered_from', params.delivered_from);
+  query.set('report_period', params.report_period);
+  query.set('subscription_end_date', params.subscription_end_date);
+  query.set('top_right_text', params.top_right_text);
+  query.set('disposition', params.disposition ?? 'inline');
+  if (params.transport_filters) query.set('transport_filters', params.transport_filters);
+  if (params.generated_date) query.set('generated_date', params.generated_date);
+
+  return `${api.defaults.baseURL}/reports/courier-summary/pdf?${query.toString()}`;
+}

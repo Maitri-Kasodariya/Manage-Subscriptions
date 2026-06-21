@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import date, datetime
 from io import BytesIO
+import json
 import re
 from typing import Any
 from urllib.parse import quote
@@ -39,6 +40,7 @@ DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
 HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJRATI", "MARATHI"]
 HAND_DELIVERY_ROWS_PER_PAGE = 14
+COURIER_SUMMARY_ROWS_PER_PAGE = 15
 LABELS_PER_PAGE = 18
 LABEL_COLUMNS = 3
 LABEL_ROWS = 6
@@ -201,6 +203,102 @@ def load_hand_delivery_summary_rows(
             """
         ),
         {"delivered_from": delivered_from.strip(), "cutoff_date": cutoff_date},
+    ).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def parse_transport_filters(filters: str | None) -> list[dict[str, str]]:
+    if not filters:
+        return []
+
+    try:
+        raw_filters = json.loads(filters)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="Invalid transport filters JSON") from exc
+
+    if not isinstance(raw_filters, list):
+        raise HTTPException(status_code=422, detail="Transport filters must be a JSON array")
+
+    parsed_filters = []
+    for index, raw_filter in enumerate(raw_filters):
+        if not isinstance(raw_filter, dict):
+            raise HTTPException(status_code=422, detail="Each transport filter must be an object")
+
+        value = clean_text(raw_filter.get("value"))
+        if not value:
+            continue
+
+        operator = clean_text(raw_filter.get("operator")).lower()
+        if operator not in {"equals", "not_equals"}:
+            raise HTTPException(status_code=422, detail=f"Unsupported transport operator: {operator}")
+
+        condition = clean_text(raw_filter.get("condition")).upper()
+        if index == 0:
+            condition = "AND"
+        elif condition not in {"AND", "OR"}:
+            raise HTTPException(status_code=422, detail=f"Unsupported transport condition: {condition}")
+
+        parsed_filters.append({"condition": condition, "operator": operator, "value": value})
+
+    return parsed_filters
+
+
+def build_transport_where_clause(filters: list[dict[str, str]], params: dict[str, Any]) -> str:
+    expression = ""
+    for index, filter_item in enumerate(filters):
+        values = [value.strip().upper() for value in filter_item["value"].split(",") if value.strip()]
+        if not values:
+            continue
+
+        param_names = []
+        for value_index, value in enumerate(values):
+            param_name = f"transport_{index}_{value_index}"
+            params[param_name] = value
+            param_names.append(f":{param_name}")
+
+        comparison = "IN" if filter_item["operator"] == "equals" else "NOT IN"
+        clause = f"UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) {comparison} ({', '.join(param_names)})"
+        if not expression:
+            expression = f"({clause})"
+        elif filter_item["condition"] == "OR":
+            expression = f"({expression} OR ({clause}))"
+        else:
+            expression = f"({expression} AND ({clause}))"
+    return expression
+
+
+def load_courier_summary_rows(
+    db: Session,
+    delivered_from: str,
+    cutoff_date: date,
+    transport_filters: list[dict[str, str]],
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"delivered_from": delivered_from.strip(), "cutoff_date": cutoff_date}
+    transport_where_clause = build_transport_where_clause(transport_filters, params)
+    transport_sql = f" AND ({transport_where_clause})" if transport_where_clause else ""
+    rows = db.execute(
+        text(
+            f"""
+            SELECT
+                c.[Center],
+                c.[DeliveredAt],
+                c.[DeliveredFrom],
+                c.[Transport],
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'HINDI' THEN 1 ELSE 0 END) AS HINDI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'ENGLISH' THEN 1 ELSE 0 END) AS ENGLISH,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJRATI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
+            FROM [dbo].[CenterMaster] c
+            INNER JOIN [dbo].[Subscription_New] s
+                ON UPPER(LTRIM(RTRIM(COALESCE(s.[Center], '')))) = UPPER(LTRIM(RTRIM(COALESCE(c.[Center], ''))))
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
+              AND s.[Sub_ExpDate] >= :cutoff_date
+              {transport_sql}
+            GROUP BY c.[Center], c.[DeliveredAt], c.[DeliveredFrom], c.[Transport]
+            ORDER BY c.[Center]
+            """
+        ),
+        params,
     ).mappings().all()
     return [dict(row) for row in rows]
 
@@ -719,6 +817,157 @@ def draw_hand_delivery_page(
     pdf.showPage()
 
 
+def draw_courier_summary_page(
+    pdf: canvas.Canvas,
+    rows: list[dict[str, Any]],
+    totals: dict[str, int],
+    delivered_from: str,
+    report_period: str,
+    top_right_text: str,
+    generated_date: date,
+    page_number: int,
+    total_pages: int,
+) -> None:
+    pdf.setPageSize(PAGE_SIZE)
+    pdf.setStrokeColor(colors.black)
+    pdf.setFillColor(colors.black)
+
+    x_left = LEFT_MARGIN
+    x_right = PAGE_WIDTH - RIGHT_MARGIN
+    y_top = PAGE_HEIGHT - TOP_MARGIN
+
+    draw_text(pdf, PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=9, bold=True, align="center")
+    draw_text(pdf, x_left, y_top - 14, format_generated_date(generated_date), size=8)
+    draw_text(
+        pdf,
+        PAGE_WIDTH / 2,
+        y_top - 14,
+        f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
+        size=10,
+        bold=True,
+        align="center",
+    )
+    draw_text(pdf, x_right - 90, y_top - 14, top_right_text.upper(), size=10, bold=True, align="center")
+
+    table_top = y_top - 20
+    col_widths = [175, 100, 36, 42, 34, 42, 44, 48, 58, 80, 50, 76]
+    headers = [
+        "CENTER NAME",
+        "DELIVERED TO",
+        "BOX NO",
+        "RECEIPT\nBOOK",
+        "HINDI",
+        "ENGLISH",
+        "GUJRATI",
+        "MARATHI",
+        "TOTAL VALID\nSUB",
+        "SENT BY POST /\nHAND DELIVERY",
+        "SIGNATURE",
+        "DELIVERED\nFROM",
+    ]
+    x_positions = [x_left]
+    for width in col_widths:
+        x_positions.append(x_positions[-1] + width)
+
+    header_height = 30
+    row_height = 27
+    y = table_top
+
+    pdf.setLineWidth(0.45)
+    pdf.setDash(2, 3)
+    pdf.rect(x_left, y - header_height, x_right - x_left, header_height)
+    for x in x_positions[1:-1]:
+        pdf.line(x, y, x, y - header_height)
+    for index, header in enumerate(headers):
+        for line_index, line in enumerate(header.split("\n")):
+            draw_text(
+                pdf,
+                x_positions[index] + col_widths[index] / 2,
+                y - 12 - (line_index * 8),
+                line,
+                size=6,
+                bold=True,
+                align="center",
+            )
+
+    y -= header_height
+    for row in rows:
+        pdf.rect(x_left, y - row_height, x_right - x_left, row_height)
+        for x in x_positions[1:-1]:
+            pdf.line(x, y, x, y - row_height)
+
+        center = row["center"]
+        draw_text(pdf, x_positions[0] + 4, y - 17, clean_text(center.get("Center")), size=8)
+        draw_wrapped_text(pdf, x_positions[1] + 4, y - 9, clean_text(center.get("DeliveredAt")), col_widths[1] - 8, size=7)
+
+        language_counts = row["language_counts"]
+        numeric_values = [
+            language_counts.get("HINDI", 0),
+            language_counts.get("ENGLISH", 0),
+            language_counts.get("GUJRATI", 0),
+            language_counts.get("MARATHI", 0),
+            row["total"],
+        ]
+        for value_index, value in enumerate(numeric_values, start=4):
+            draw_text(
+                pdf,
+                x_positions[value_index] + col_widths[value_index] - 5,
+                y - 17,
+                str(value),
+                size=8,
+                align="right",
+            )
+
+        draw_wrapped_text(
+            pdf,
+            x_positions[9] + 4,
+            y - 10,
+            clean_text(center.get("Transport")),
+            col_widths[9] - 8,
+            size=7,
+            max_lines=2,
+        )
+        draw_wrapped_text(
+            pdf,
+            x_positions[11] + 4,
+            y - 9,
+            clean_text(center.get("DeliveredFrom")),
+            col_widths[11] - 8,
+            size=7,
+            max_lines=2,
+        )
+        y -= row_height
+
+    if page_number == total_pages:
+        pdf.rect(x_left, y - 22, x_right - x_left, 22)
+        for x in x_positions[1:-1]:
+            pdf.line(x, y, x, y - 22)
+        total_values = [
+            totals.get("HINDI", 0),
+            totals.get("ENGLISH", 0),
+            totals.get("GUJRATI", 0),
+            totals.get("MARATHI", 0),
+            totals.get("TOTAL", 0),
+        ]
+        for value_index, value in enumerate(total_values, start=4):
+            draw_text(
+                pdf,
+                x_positions[value_index] + col_widths[value_index] - 5,
+                y - 14,
+                str(value),
+                size=8,
+                align="right",
+            )
+
+    pdf.setDash(1, 5)
+    pdf.setStrokeColor(colors.red)
+    pdf.line(x_left, BOTTOM_MARGIN + 20, x_right, BOTTOM_MARGIN + 20)
+    pdf.setStrokeColor(colors.black)
+    pdf.setDash()
+    draw_text(pdf, x_right, BOTTOM_MARGIN + 5, f"Page {page_number} of {total_pages}", size=8, align="right")
+    pdf.showPage()
+
+
 def build_center_labels_pdf(
     db: Session,
     delivered_from: str,
@@ -863,10 +1112,67 @@ def build_hand_delivery_pdf(
     return buffer.getvalue()
 
 
+def build_courier_summary_pdf(
+    db: Session,
+    delivered_from: str,
+    report_period: str,
+    subscription_end_date: date,
+    transport_filters: list[dict[str, str]],
+    top_right_text: str,
+    generated_date: date,
+) -> bytes:
+    summary_rows = load_courier_summary_rows(
+        db,
+        delivered_from,
+        subscription_end_date,
+        transport_filters,
+    )
+    report_rows: list[dict[str, Any]] = []
+    totals = {language: 0 for language in HAND_DELIVERY_LANGUAGES}
+    totals["TOTAL"] = 0
+
+    for row in summary_rows:
+        language_counts = {language: int(row.get(language) or 0) for language in HAND_DELIVERY_LANGUAGES}
+        row_total = sum(language_counts.values())
+        if row_total == 0:
+            continue
+
+        for language, count in language_counts.items():
+            totals[language] += count
+        totals["TOTAL"] += row_total
+        report_rows.append({"center": row, "language_counts": language_counts, "total": row_total})
+
+    if not report_rows:
+        raise HTTPException(
+            status_code=404,
+            detail="No courier summary generated because matching centers have zero eligible subscriptions.",
+        )
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    row_chunks = chunks(report_rows, COURIER_SUMMARY_ROWS_PER_PAGE)
+    total_pages = len(row_chunks)
+    for page_index, page_rows in enumerate(row_chunks, start=1):
+        draw_courier_summary_page(
+            pdf,
+            page_rows,
+            totals,
+            delivered_from,
+            report_period,
+            top_right_text,
+            generated_date,
+            page_index,
+            total_pages,
+        )
+
+    pdf.save()
+    return buffer.getvalue()
+
+
 @router.get("/center-listing/pdf")
 def center_listing_report_pdf(
     delivered_from: str = Query(..., min_length=1),
-    report_period: str = Query(default="MAY JUNE 2026", min_length=1),
+    report_period: str = Query(..., min_length=1),
     subscription_end_date: date = Query(...),
     generated_date: date | None = Query(default=None),
     disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
@@ -898,10 +1204,49 @@ def center_listing_report_pdf(
     )
 
 
+@router.get("/courier-summary/pdf")
+def courier_summary_report_pdf(
+    delivered_from: str = Query(..., min_length=1),
+    report_period: str = Query(..., min_length=1),
+    subscription_end_date: date = Query(...),
+    top_right_text: str = Query(..., min_length=1),
+    transport_filters: str | None = Query(default=None),
+    generated_date: date | None = Query(default=None),
+    disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        pdf_bytes = build_courier_summary_pdf(
+            db=db,
+            delivered_from=delivered_from.strip(),
+            report_period=report_period.strip(),
+            subscription_end_date=subscription_end_date,
+            transport_filters=parse_transport_filters(transport_filters),
+            top_right_text=top_right_text.strip(),
+            generated_date=generated_date or date.today(),
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while generating courier summary: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate courier summary: {exc}") from exc
+
+    filename = f"{filename_slug(delivered_from)}-courier-summary-{filename_slug(report_period)}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{quote(filename)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/hand-delivery/pdf")
 def hand_delivery_report_pdf(
     delivered_from: str = Query(..., min_length=1),
-    report_period: str = Query(default="MAY JUNE 2026", min_length=1),
+    report_period: str = Query(..., min_length=1),
     subscription_end_date: date = Query(...),
     generated_date: date | None = Query(default=None),
     disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
