@@ -41,6 +41,7 @@ SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
 HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJRATI", "MARATHI"]
 HAND_DELIVERY_ROWS_PER_PAGE = 14
 COURIER_SUMMARY_ROWS_PER_PAGE = 15
+POST_SUMMARY_ROWS_PER_PAGE = 15
 LABELS_PER_PAGE = 18
 LABEL_COLUMNS = 3
 LABEL_ROWS = 6
@@ -968,6 +969,146 @@ def draw_courier_summary_page(
     pdf.showPage()
 
 
+def draw_post_summary_page(
+    pdf: canvas.Canvas,
+    rows: list[dict[str, Any]],
+    totals: dict[str, int],
+    delivered_from: str,
+    report_period: str,
+    generated_date: date,
+    page_number: int,
+    total_pages: int,
+) -> None:
+    pdf.setPageSize(PAGE_SIZE)
+    pdf.setStrokeColor(colors.black)
+    pdf.setFillColor(colors.black)
+
+    x_left = LEFT_MARGIN
+    x_right = PAGE_WIDTH - RIGHT_MARGIN
+    y_top = PAGE_HEIGHT - TOP_MARGIN
+
+    draw_text(pdf, PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=10, bold=True, align="center")
+    draw_text(pdf, x_left, y_top - 16, format_generated_date(generated_date), size=8)
+    draw_text(
+        pdf,
+        PAGE_WIDTH / 2,
+        y_top - 16,
+        f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
+        size=10,
+        bold=True,
+        align="center",
+    )
+    draw_text(pdf, x_right - 90, y_top - 16, f"{delivered_from.upper()} POST", size=13, bold=True, align="center")
+
+    table_top = y_top - 22
+    col_widths = [175, 34, 42, 44, 44, 56, 80, 54, 78, 94, 84]
+    headers = [
+        "CENTER NAME",
+        "HINDI",
+        "ENGLISH",
+        "GUJRATI",
+        "MARATHI",
+        "TOTAL VALID\nSUB",
+        "SENT BY POST /\nHAND DELIVERY",
+        "SIGNATURE",
+        "VERIFIED BY &\nREMARKS",
+        "DELIVERED TO",
+        "DELIVERED\nFROM",
+    ]
+    x_positions = [x_left]
+    for width in col_widths:
+        x_positions.append(x_positions[-1] + width)
+
+    header_height = 30
+    row_height = 28
+    y = table_top
+
+    pdf.setLineWidth(0.45)
+    pdf.setDash(2, 3)
+    pdf.rect(x_left, y - header_height, x_right - x_left, header_height)
+    for x in x_positions[1:-1]:
+        pdf.line(x, y, x, y - header_height)
+    for index, header in enumerate(headers):
+        for line_index, line in enumerate(header.split("\n")):
+            draw_text(
+                pdf,
+                x_positions[index] + col_widths[index] / 2,
+                y - 12 - (line_index * 8),
+                line,
+                size=6,
+                bold=True,
+                align="center",
+            )
+
+    y -= header_height
+    for row in rows:
+        pdf.rect(x_left, y - row_height, x_right - x_left, row_height)
+        for x in x_positions[1:-1]:
+            pdf.line(x, y, x, y - row_height)
+
+        center = row["center"]
+        draw_text(pdf, x_positions[0] + 5, y - 17, clean_text(center.get("Center")), size=8)
+        language_counts = row["language_counts"]
+        numeric_values = [
+            language_counts.get("HINDI", 0),
+            language_counts.get("ENGLISH", 0),
+            language_counts.get("GUJRATI", 0),
+            language_counts.get("MARATHI", 0),
+            row["total"],
+        ]
+        for value_index, value in enumerate(numeric_values, start=1):
+            draw_text(
+                pdf,
+                x_positions[value_index] + col_widths[value_index] - 5,
+                y - 17,
+                str(value),
+                size=8,
+                align="right",
+            )
+
+        draw_text(pdf, x_positions[6] + 5, y - 17, "POST", size=8)
+        draw_text(pdf, x_positions[9] + 5, y - 17, "BY POST", size=8)
+        draw_wrapped_text(
+            pdf,
+            x_positions[10] + 4,
+            y - 9,
+            clean_text(center.get("DeliveredFrom")),
+            col_widths[10] - 8,
+            size=7,
+            max_lines=2,
+        )
+        y -= row_height
+
+    if page_number == total_pages:
+        pdf.rect(x_left, y - 22, x_right - x_left, 22)
+        for x in x_positions[1:-1]:
+            pdf.line(x, y, x, y - 22)
+        total_values = [
+            totals.get("HINDI", 0),
+            totals.get("ENGLISH", 0),
+            totals.get("GUJRATI", 0),
+            totals.get("MARATHI", 0),
+            totals.get("TOTAL", 0),
+        ]
+        for value_index, value in enumerate(total_values, start=1):
+            draw_text(
+                pdf,
+                x_positions[value_index] + col_widths[value_index] - 5,
+                y - 14,
+                str(value),
+                size=8,
+                align="right",
+            )
+
+    pdf.setDash(1, 5)
+    pdf.setStrokeColor(colors.red)
+    pdf.line(x_left, BOTTOM_MARGIN + 20, x_right, BOTTOM_MARGIN + 20)
+    pdf.setStrokeColor(colors.black)
+    pdf.setDash()
+    draw_text(pdf, x_right, BOTTOM_MARGIN + 5, f"Page {page_number} of {total_pages}", size=8, align="right")
+    pdf.showPage()
+
+
 def build_center_labels_pdf(
     db: Session,
     delivered_from: str,
@@ -1169,6 +1310,60 @@ def build_courier_summary_pdf(
     return buffer.getvalue()
 
 
+def build_post_summary_pdf(
+    db: Session,
+    delivered_from: str,
+    report_period: str,
+    subscription_end_date: date,
+    generated_date: date,
+) -> bytes:
+    summary_rows = load_courier_summary_rows(
+        db,
+        delivered_from,
+        subscription_end_date,
+        [{"condition": "AND", "operator": "equals", "value": "POST"}],
+    )
+    report_rows: list[dict[str, Any]] = []
+    totals = {language: 0 for language in HAND_DELIVERY_LANGUAGES}
+    totals["TOTAL"] = 0
+
+    for row in summary_rows:
+        language_counts = {language: int(row.get(language) or 0) for language in HAND_DELIVERY_LANGUAGES}
+        row_total = sum(language_counts.values())
+        if row_total == 0:
+            continue
+
+        for language, count in language_counts.items():
+            totals[language] += count
+        totals["TOTAL"] += row_total
+        report_rows.append({"center": row, "language_counts": language_counts, "total": row_total})
+
+    if not report_rows:
+        raise HTTPException(
+            status_code=404,
+            detail="No post report generated because matching centers have zero eligible subscriptions.",
+        )
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    row_chunks = chunks(report_rows, POST_SUMMARY_ROWS_PER_PAGE)
+    total_pages = len(row_chunks)
+    for page_index, page_rows in enumerate(row_chunks, start=1):
+        draw_post_summary_page(
+            pdf,
+            page_rows,
+            totals,
+            delivered_from,
+            report_period,
+            generated_date,
+            page_index,
+            total_pages,
+        )
+
+    pdf.save()
+    return buffer.getvalue()
+
+
 @router.get("/center-listing/pdf")
 def center_listing_report_pdf(
     delivered_from: str = Query(..., min_length=1),
@@ -1194,6 +1389,41 @@ def center_listing_report_pdf(
         raise HTTPException(status_code=500, detail=f"Unable to generate report: {exc}") from exc
 
     filename = f"{filename_slug(delivered_from)}-{filename_slug(report_period)}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{quote(filename)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/post/pdf")
+def post_report_pdf(
+    delivered_from: str = Query(..., min_length=1),
+    report_period: str = Query(..., min_length=1),
+    subscription_end_date: date = Query(...),
+    generated_date: date | None = Query(default=None),
+    disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        pdf_bytes = build_post_summary_pdf(
+            db=db,
+            delivered_from=delivered_from.strip(),
+            report_period=report_period.strip(),
+            subscription_end_date=subscription_end_date,
+            generated_date=generated_date or date.today(),
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while generating post report: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate post report: {exc}") from exc
+
+    filename = f"{filename_slug(delivered_from)}-post-{filename_slug(report_period)}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

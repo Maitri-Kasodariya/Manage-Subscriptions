@@ -25,9 +25,10 @@ import {
   centerListingReportPdfUrl,
   courierSummaryReportPdfUrl,
   handDeliveryReportPdfUrl,
+  postReportPdfUrl,
 } from '../services/api';
 
-type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery' | 'courier-summary';
+type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery' | 'courier-summary' | 'post';
 type FilterCondition = 'AND' | 'OR';
 type SummaryFilterOperator = 'equals' | 'not_equals';
 type SummaryFilter = {
@@ -99,6 +100,15 @@ export default function ReportGeneration() {
         subscription_end_date: subscriptionEndDate,
         top_right_text: topRightText.trim(),
         transport_filters: activeTransportFilters.length > 0 ? JSON.stringify(activeTransportFilters) : undefined,
+        disposition,
+      });
+    }
+
+    if (reportType === 'post') {
+      return postReportPdfUrl({
+        delivered_from: deliveredFrom.trim(),
+        report_period: reportPeriod.trim(),
+        subscription_end_date: subscriptionEndDate,
         disposition,
       });
     }
@@ -188,6 +198,7 @@ export default function ReportGeneration() {
                 <MenuItem value="center-labels">Center Labels</MenuItem>
                 <MenuItem value="hand-delivery">Hand Delivery</MenuItem>
                 <MenuItem value="courier-summary">Courier Summary</MenuItem>
+                <MenuItem value="post">Post</MenuItem>
               </Select>
             </FormControl>
           </Grid>
