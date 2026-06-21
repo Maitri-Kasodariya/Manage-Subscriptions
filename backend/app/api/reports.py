@@ -37,6 +37,8 @@ ROW_HEIGHT = 28
 MAX_ROWS_PER_PAGE = 14
 DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
+HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJRATI", "MARATHI"]
+HAND_DELIVERY_ROWS_PER_PAGE = 14
 LABELS_PER_PAGE = 18
 LABEL_COLUMNS = 3
 LABEL_ROWS = 6
@@ -152,6 +154,53 @@ def load_centers(db: Session, delivered_from: str) -> list[dict[str, Any]]:
             """
         ),
         {"delivered_from": f"%{delivered_from}%"},
+    ).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def load_hand_delivery_centers(db: Session, delivered_from: str) -> list[dict[str, Any]]:
+    rows = db.execute(
+        text(
+            """
+            SELECT [Center], [DeliveredAt], [DeliveredFrom], [Transport]
+            FROM [dbo].[CenterMaster]
+            WHERE UPPER(LTRIM(RTRIM(COALESCE([DeliveredFrom], '')))) = UPPER(:delivered_from)
+              AND UPPER(LTRIM(RTRIM(COALESCE([Transport], '')))) = 'HAND DELIVERY'
+            ORDER BY [Center]
+            """
+        ),
+        {"delivered_from": delivered_from.strip()},
+    ).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def load_hand_delivery_summary_rows(
+    db: Session,
+    delivered_from: str,
+    cutoff_date: date,
+) -> list[dict[str, Any]]:
+    rows = db.execute(
+        text(
+            """
+            SELECT
+                c.[Center],
+                c.[DeliveredAt],
+                c.[DeliveredFrom],
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'HINDI' THEN 1 ELSE 0 END) AS HINDI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'ENGLISH' THEN 1 ELSE 0 END) AS ENGLISH,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJRATI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
+            FROM [dbo].[CenterMaster] c
+            INNER JOIN [dbo].[Subscription_New] s
+                ON UPPER(LTRIM(RTRIM(COALESCE(s.[Center], '')))) = UPPER(LTRIM(RTRIM(COALESCE(c.[Center], ''))))
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
+              AND UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = 'HAND DELIVERY'
+              AND s.[Sub_ExpDate] >= :cutoff_date
+            GROUP BY c.[Center], c.[DeliveredAt], c.[DeliveredFrom]
+            ORDER BY c.[Center]
+            """
+        ),
+        {"delivered_from": delivered_from.strip(), "cutoff_date": cutoff_date},
     ).mappings().all()
     return [dict(row) for row in rows]
 
@@ -522,6 +571,154 @@ def draw_subscription_label(
     draw_label_text(pdf, x + width / 2 + 4, y + 3, f"Tel :- {mobile_no}", size=6)
 
 
+def hand_delivery_language_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    counts = {language: 0 for language in HAND_DELIVERY_LANGUAGES}
+    for row in rows:
+        language = clean_text(row.get("Language")).upper()
+        if language in counts:
+            counts[language] += 1
+    return counts
+
+
+def draw_hand_delivery_page(
+    pdf: canvas.Canvas,
+    rows: list[dict[str, Any]],
+    totals: dict[str, int],
+    delivered_from: str,
+    report_period: str,
+    generated_date: date,
+    page_number: int,
+    total_pages: int,
+) -> None:
+    pdf.setPageSize(PAGE_SIZE)
+    pdf.setStrokeColor(colors.black)
+    pdf.setFillColor(colors.black)
+
+    x_left = LEFT_MARGIN
+    x_right = PAGE_WIDTH - RIGHT_MARGIN
+    y_top = PAGE_HEIGHT - TOP_MARGIN
+
+    draw_text(pdf, x_left, y_top - 8, format_generated_date(generated_date), size=8)
+    draw_text(
+        pdf,
+        PAGE_WIDTH / 2,
+        y_top - 8,
+        f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
+        size=10,
+        bold=True,
+        align="center",
+    )
+    draw_text(
+        pdf,
+        x_right - 80,
+        y_top - 8,
+        f"{delivered_from.upper()} HAND DELIVERY",
+        size=10,
+        bold=True,
+        align="center",
+    )
+
+    table_top = y_top - 16
+    col_widths = [178, 34, 32, 40, 42, 46, 54, 72, 100, 100, 85]
+    headers = [
+        "CENTER NAME",
+        "BOX NO",
+        "HINDI",
+        "ENGLISH",
+        "GUJRATI",
+        "MARATHI",
+        "TOTAL VALID\nSUB",
+        "SENT BY POST /\nHAND DELIVERY",
+        "NAME AND SIGNATURE",
+        "DELIVERED TO",
+        "DELIVERED\nFROM",
+    ]
+    x_positions = [x_left]
+    for width in col_widths:
+        x_positions.append(x_positions[-1] + width)
+
+    header_height = 28
+    row_height = 28
+    y = table_top
+
+    pdf.setLineWidth(0.45)
+    pdf.setDash(2, 3)
+    pdf.rect(x_left, y - header_height, x_right - x_left, header_height)
+    for x in x_positions[1:-1]:
+        pdf.line(x, y, x, y - header_height)
+    for index, header in enumerate(headers):
+        header_lines = header.split("\n")
+        for line_index, line in enumerate(header_lines):
+            draw_text(
+                pdf,
+                x_positions[index] + col_widths[index] / 2,
+                y - 12 - (line_index * 8),
+                line,
+                size=6,
+                bold=True,
+                align="center",
+            )
+
+    y -= header_height
+    for row in rows:
+        pdf.rect(x_left, y - row_height, x_right - x_left, row_height)
+        for x in x_positions[1:-1]:
+            pdf.line(x, y, x, y - row_height)
+
+        draw_text(pdf, x_positions[0] + 5, y - 17, clean_text(row["center"].get("Center")), size=8)
+        language_counts = row["language_counts"]
+        numeric_values = [
+            language_counts.get("HINDI", 0),
+            language_counts.get("ENGLISH", 0),
+            language_counts.get("GUJRATI", 0),
+            language_counts.get("MARATHI", 0),
+            row["total"],
+        ]
+        for value_index, value in enumerate(numeric_values, start=2):
+            draw_text(
+                pdf,
+                x_positions[value_index] + col_widths[value_index] - 5,
+                y - 17,
+                str(value),
+                size=8,
+                align="right",
+            )
+
+        draw_wrapped_text(pdf, x_positions[7] + 4, y - 10, "HAND DELIVERY", col_widths[7] - 8, size=7, max_lines=2)
+        draw_text(pdf, x_positions[9] + 5, y - 17, clean_text(row["center"].get("DeliveredAt")), size=8)
+        draw_text(pdf, x_positions[10] + 5, y - 17, clean_text(row["center"].get("DeliveredFrom")), size=8)
+        y -= row_height
+
+    if page_number == total_pages:
+        pdf.rect(x_left, y - 22, x_right - x_left, 22)
+        for x in x_positions[1:-1]:
+            pdf.line(x, y, x, y - 22)
+        total_values = [
+            totals.get("HINDI", 0),
+            totals.get("ENGLISH", 0),
+            totals.get("GUJRATI", 0),
+            totals.get("MARATHI", 0),
+            totals.get("TOTAL", 0),
+        ]
+        for value_index, value in enumerate(total_values, start=2):
+            draw_text(
+                pdf,
+                x_positions[value_index] + col_widths[value_index] - 5,
+                y - 14,
+                str(value),
+                size=8,
+                align="right",
+            )
+
+    pdf.setDash(1, 5)
+    pdf.setStrokeColor(colors.red)
+    pdf.line(x_left, BOTTOM_MARGIN + 20, x_right, BOTTOM_MARGIN + 20)
+    pdf.setStrokeColor(colors.black)
+    pdf.setDash()
+    draw_text(pdf, x_right, BOTTOM_MARGIN + 5, f"Page {page_number} of {total_pages}", size=8, align="right")
+    pdf.showPage()
+
+
 def build_center_labels_pdf(
     db: Session,
     delivered_from: str,
@@ -611,6 +808,61 @@ def build_center_listing_pdf(
     return buffer.getvalue()
 
 
+def build_hand_delivery_pdf(
+    db: Session,
+    delivered_from: str,
+    report_period: str,
+    subscription_end_date: date,
+    generated_date: date,
+) -> bytes:
+    summary_rows = load_hand_delivery_summary_rows(db, delivered_from, subscription_end_date)
+    report_rows: list[dict[str, Any]] = []
+    totals = {language: 0 for language in HAND_DELIVERY_LANGUAGES}
+    totals["TOTAL"] = 0
+
+    for row in summary_rows:
+        language_counts = {language: int(row.get(language) or 0) for language in HAND_DELIVERY_LANGUAGES}
+        row_total = sum(language_counts.values())
+        if row_total == 0:
+            continue
+
+        for language, count in language_counts.items():
+            totals[language] += count
+        totals["TOTAL"] += row_total
+        report_rows.append(
+            {
+                "center": row,
+                "language_counts": language_counts,
+                "total": row_total,
+            }
+        )
+
+    if not report_rows:
+        raise HTTPException(
+            status_code=404,
+            detail="No hand delivery report generated because matching centers have zero eligible subscriptions.",
+        )
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    row_chunks = chunks(report_rows, HAND_DELIVERY_ROWS_PER_PAGE)
+    total_pages = len(row_chunks)
+    for page_index, page_rows in enumerate(row_chunks, start=1):
+        draw_hand_delivery_page(
+            pdf,
+            page_rows,
+            totals,
+            delivered_from,
+            report_period,
+            generated_date,
+            page_index,
+            total_pages,
+        )
+
+    pdf.save()
+    return buffer.getvalue()
+
+
 @router.get("/center-listing/pdf")
 def center_listing_report_pdf(
     delivered_from: str = Query(..., min_length=1),
@@ -636,6 +888,41 @@ def center_listing_report_pdf(
         raise HTTPException(status_code=500, detail=f"Unable to generate report: {exc}") from exc
 
     filename = f"{filename_slug(delivered_from)}-{filename_slug(report_period)}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{quote(filename)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/hand-delivery/pdf")
+def hand_delivery_report_pdf(
+    delivered_from: str = Query(..., min_length=1),
+    report_period: str = Query(default="MAY JUNE 2026", min_length=1),
+    subscription_end_date: date = Query(...),
+    generated_date: date | None = Query(default=None),
+    disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        pdf_bytes = build_hand_delivery_pdf(
+            db=db,
+            delivered_from=delivered_from.strip(),
+            report_period=report_period.strip(),
+            subscription_end_date=subscription_end_date,
+            generated_date=generated_date or date.today(),
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while generating hand delivery report: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate hand delivery report: {exc}") from exc
+
+    filename = f"{filename_slug(delivered_from)}-hand-delivery-{filename_slug(report_period)}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

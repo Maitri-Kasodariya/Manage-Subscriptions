@@ -17,10 +17,12 @@ import {
 } from '@mui/material';
 import { useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { centerLabelsReportPdfUrl, centerListingReportPdfUrl } from '../services/api';
+import { centerLabelsReportPdfUrl, centerListingReportPdfUrl, handDeliveryReportPdfUrl } from '../services/api';
+
+type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery';
 
 export default function ReportGeneration() {
-  const [reportType, setReportType] = useState('center-listing');
+  const [reportType, setReportType] = useState<ReportType>('center-listing');
   const [deliveredFrom, setDeliveredFrom] = useState('');
   const [reportPeriod, setReportPeriod] = useState('MAY JUNE 2026');
   const [subscriptionEndDate, setSubscriptionEndDate] = useState('');
@@ -46,6 +48,15 @@ export default function ReportGeneration() {
       });
     }
 
+    if (reportType === 'hand-delivery') {
+      return handDeliveryReportPdfUrl({
+        delivered_from: deliveredFrom.trim(),
+        report_period: reportPeriod.trim(),
+        subscription_end_date: subscriptionEndDate,
+        disposition,
+      });
+    }
+
     return centerListingReportPdfUrl({
       delivered_from: deliveredFrom.trim(),
       report_period: reportPeriod.trim(),
@@ -58,7 +69,7 @@ export default function ReportGeneration() {
     const missing = [];
     if (!deliveredFrom.trim()) missing.push('Delivered From');
     if (!subscriptionEndDate) missing.push('Subscription End Date');
-    if (reportType === 'center-listing' && !reportPeriod.trim()) missing.push('Report Period');
+    if (reportType !== 'center-labels' && !reportPeriod.trim()) missing.push('Report Period');
     if (reportType === 'center-labels' && !labelText.trim()) missing.push('Label Text');
 
     if (missing.length > 0) {
@@ -104,9 +115,14 @@ export default function ReportGeneration() {
           <Grid item xs={12} md={3}>
             <FormControl size="small" fullWidth>
               <InputLabel>Report Type</InputLabel>
-              <Select label="Report Type" value={reportType} onChange={(event) => setReportType(event.target.value)}>
+              <Select
+                label="Report Type"
+                value={reportType}
+                onChange={(event) => setReportType(event.target.value as ReportType)}
+              >
                 <MenuItem value="center-listing">Center Listing Report</MenuItem>
                 <MenuItem value="center-labels">Center Labels</MenuItem>
+                <MenuItem value="hand-delivery">Hand Delivery</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -121,7 +137,7 @@ export default function ReportGeneration() {
               fullWidth
             />
           </Grid>
-          {reportType === 'center-listing' && (
+          {reportType !== 'center-labels' && (
             <Grid item xs={12} md={3}>
               <TextField
                 label="Report Period"

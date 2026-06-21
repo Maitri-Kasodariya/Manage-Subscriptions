@@ -229,3 +229,20 @@ export function centerLabelsReportPdfUrl(params: {
 
   return `${api.defaults.baseURL}/reports/center-labels/pdf?${query.toString()}`;
 }
+
+export function handDeliveryReportPdfUrl(params: {
+  delivered_from: string;
+  report_period: string;
+  subscription_end_date: string;
+  generated_date?: string;
+  disposition?: 'inline' | 'attachment';
+}) {
+  const query = new URLSearchParams();
+  query.set('delivered_from', params.delivered_from);
+  query.set('report_period', params.report_period);
+  query.set('subscription_end_date', params.subscription_end_date);
+  query.set('disposition', params.disposition ?? 'inline');
+  if (params.generated_date) query.set('generated_date', params.generated_date);
+
+  return `${api.defaults.baseURL}/reports/hand-delivery/pdf?${query.toString()}`;
+}
