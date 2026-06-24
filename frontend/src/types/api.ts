@@ -12,43 +12,11 @@ export type PaginatedResponse<T> = {
 
 export type ExcelPreviewRow = Record<string, string | number | boolean | null>;
 
-export type ExcelPreviewResponse = {
-  filename: string;
-  columns: string[];
-  rows: ExcelPreviewRow[];
-  total_rows: number;
-  preview_rows: number;
-};
-
 export type ExcelImportRowsResponse = {
   filename: string;
   columns: string[];
   rows: ExcelPreviewRow[];
   total_rows: number;
-};
-
-export type ImportValidationRowStatus = 'Review Required' | 'New' | 'Renewal';
-
-export type ImportValidationRow = {
-  row_number: number;
-  status: ImportValidationRowStatus;
-  original_data: ExcelPreviewRow;
-  cleaned_data: ExcelPreviewRow;
-  errors: string[];
-  observations: string[];
-};
-
-export type ImportValidationResponse = {
-  filename: string;
-  mapping: Record<string, string>;
-  summary: {
-    total_rows: number;
-    review_required_rows: number;
-    new_rows: number;
-    renewal_rows: number;
-  };
-  rows: ImportValidationRow[];
-  checks_followed: string[];
 };
 
 export type ImportCommitRow = {

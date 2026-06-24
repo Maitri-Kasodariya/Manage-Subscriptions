@@ -3,8 +3,6 @@ import AppLayout, { type AppPage } from './layouts/AppLayout';
 import Centers from './pages/Centers';
 import CreateRecord from './pages/CreateRecord';
 import Dashboard from './pages/Dashboard';
-import ImportExcel from './pages/ImportExcel';
-import ReviewErrors from './pages/ReviewErrors';
 import ReportGeneration from './pages/ReportGeneration';
 import RenewalImport from './pages/RenewalImport';
 import Subscriptions from './pages/Subscriptions';
@@ -16,9 +14,7 @@ export default function App() {
       'dashboard',
       'centers',
       'subscriptions',
-      'import-excel',
       'renewal-import',
-      'review-errors',
       'report-generation',
       'create-center',
       'create-subscription',
@@ -44,12 +40,8 @@ export default function App() {
         return <Centers />;
       case 'subscriptions':
         return <Subscriptions />;
-      case 'import-excel':
-        return <ImportExcel />;
       case 'renewal-import':
         return <RenewalImport />;
-      case 'review-errors':
-        return <ReviewErrors />;
       case 'report-generation':
         return <ReportGeneration />;
       case 'create-center':

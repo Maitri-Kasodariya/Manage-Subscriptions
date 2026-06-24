@@ -152,11 +152,11 @@ def load_centers(db: Session, delivered_from: str) -> list[dict[str, Any]]:
             """
             SELECT [Center], [DeliveredAt], [DeliveredFrom], [Transport]
             FROM [dbo].[CenterMaster]
-            WHERE COALESCE([DeliveredFrom], '') LIKE :delivered_from
+            WHERE UPPER(LTRIM(RTRIM(COALESCE([DeliveredFrom], '')))) = UPPER(:delivered_from)
             ORDER BY [Center]
             """
         ),
-        {"delivered_from": f"%{delivered_from}%"},
+        {"delivered_from": delivered_from.strip()},
     ).mappings().all()
     return [dict(row) for row in rows]
 
@@ -306,43 +306,44 @@ def load_courier_summary_rows(
 
 def load_subscriptions_for_centers(
     db: Session,
-    centers: list[dict[str, Any]],
+    delivered_from: str,
     cutoff_date: date,
 ) -> list[dict[str, Any]]:
     rows = db.execute(
         text(
             """
             SELECT
-                [Subscription_No],
-                [Language],
-                [Title],
-                [FName],
-                [MName],
-                [LName],
-                [Sub_ExpDate],
-                [Address],
-                [City],
-                [State],
-                [Country],
-                [Pin],
-                [PhoneNo],
-                [MobileNo],
-                [AbbL],
-                [Center]
-            FROM [dbo].[Subscription_New]
+                s.[Subscription_No],
+                s.[Language],
+                s.[Title],
+                s.[FName],
+                s.[MName],
+                s.[LName],
+                s.[Sub_ExpDate],
+                s.[Address],
+                s.[City],
+                s.[State],
+                s.[Country],
+                s.[Pin],
+                s.[PhoneNo],
+                s.[MobileNo],
+                s.[AbbL],
+                s.[Center]
+            FROM [dbo].[Subscription_New] s
+            INNER JOIN [dbo].[CenterMaster] c
+                ON LTRIM(RTRIM(COALESCE(s.[Center], ''))) = LTRIM(RTRIM(COALESCE(c.[Center], '')))
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
             """
-        )
+        ),
+        {"delivered_from": delivered_from.strip()},
     ).mappings().all()
-    center_keys = {clean_text(center.get("Center")).lower() for center in centers if clean_text(center.get("Center"))}
     filtered_rows = []
     for row in rows:
         row_dict = dict(row)
         expiry_date = parse_date_value(row_dict.get("Sub_ExpDate"))
-        subscription_center = clean_text(row_dict.get("Center")).lower()
         if expiry_date is None or expiry_date < cutoff_date:
             continue
-        if subscription_center in center_keys:
-            filtered_rows.append(row_dict)
+        filtered_rows.append(row_dict)
     return sorted(filtered_rows, key=subscription_sort_key)
 
 
@@ -1117,9 +1118,9 @@ def build_center_labels_pdf(
 ) -> bytes:
     centers = load_centers(db, delivered_from)
     if not centers:
-        raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom containing {delivered_from}")
+        raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom {delivered_from}")
 
-    subscriptions = load_subscriptions_for_centers(db, centers, subscription_end_date)
+    subscriptions = load_subscriptions_for_centers(db, delivered_from, subscription_end_date)
     if not subscriptions:
         raise HTTPException(status_code=404, detail="No valid subscription records found for these filters.")
 
@@ -1158,9 +1159,9 @@ def build_center_listing_pdf(
 ) -> bytes:
     centers = load_centers(db, delivered_from)
     if not centers:
-        raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom containing {delivered_from}")
+        raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom {delivered_from}")
 
-    subscriptions = load_subscriptions_for_centers(db, centers, subscription_end_date)
+    subscriptions = load_subscriptions_for_centers(db, delivered_from, subscription_end_date)
     grouped_subscriptions = group_subscriptions_by_center(centers, subscriptions)
 
     buffer = BytesIO()

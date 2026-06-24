@@ -3,11 +3,9 @@ import type {
   Center,
   CenterCreate,
   ExcelImportRowsResponse,
-  ExcelPreviewResponse,
   ImportCommitResponse,
   ImportCommitRow,
   HealthResponse,
-  ImportValidationResponse,
   PaginatedResponse,
   Subscription,
   SubscriptionCreate,
@@ -149,36 +147,11 @@ export async function deleteSubscription(id: string) {
   await api.delete(`/subscriptions/${encodeURIComponent(id)}`);
 }
 
-export async function uploadImportPreview(file: File) {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const response = await api.post<ExcelPreviewResponse>('/imports/preview', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
-  return response.data;
-}
-
 export async function uploadImportRows(file: File) {
   const formData = new FormData();
   formData.append('file', file);
 
   const response = await api.post<ExcelImportRowsResponse>('/imports/read', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
-  return response.data;
-}
-
-export async function validateImportRows(file: File, mapping: Record<string, string>) {
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('mapping', JSON.stringify(mapping));
-
-  const response = await api.post<ImportValidationResponse>('/imports/validate', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },

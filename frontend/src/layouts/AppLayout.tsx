@@ -2,10 +2,8 @@ import AssessmentIcon from '@mui/icons-material/Assessment';
 import BusinessIcon from '@mui/icons-material/Business';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import DashboardIcon from '@mui/icons-material/Dashboard';
-import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import MenuIcon from '@mui/icons-material/Menu';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
-import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   AppBar,
   Box,
@@ -24,9 +22,7 @@ export type AppPage =
   | 'dashboard'
   | 'centers'
   | 'subscriptions'
-  | 'import-excel'
   | 'renewal-import'
-  | 'review-errors'
   | 'report-generation'
   | 'create-center'
   | 'create-subscription'
@@ -45,9 +41,7 @@ const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
   { id: 'centers', label: 'Centers', icon: <BusinessIcon /> },
   { id: 'subscriptions', label: 'Subscriptions', icon: <AssessmentIcon /> },
-  { id: 'import-excel', label: 'Import Excel', icon: <UploadFileIcon /> },
   { id: 'renewal-import', label: 'Renewal Import', icon: <CompareArrowsIcon /> },
-  { id: 'review-errors', label: 'Review Errors', icon: <ErrorOutlineIcon /> },
   { id: 'report-generation', label: 'Report Generation', icon: <PictureAsPdfIcon /> },
 ];
 
@@ -55,9 +49,7 @@ const pageLabels: Record<AppPage, string> = {
   dashboard: 'Dashboard',
   centers: 'Centers',
   subscriptions: 'Subscriptions',
-  'import-excel': 'Import Excel',
   'renewal-import': 'Renewal Import',
-  'review-errors': 'Review Errors',
   'report-generation': 'Report Generation',
   'create-center': 'Create Center',
   'create-subscription': 'Create Subscription',
