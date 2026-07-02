@@ -48,6 +48,17 @@ LABEL_COLUMNS = 3
 LABEL_ROWS = 6
 LABEL_GAP_X = (LABEL_PAGE_WIDTH - (LABEL_COLUMNS * LABEL_WIDTH)) / (LABEL_COLUMNS + 1)
 LABEL_GAP_Y = (LABEL_PAGE_HEIGHT - (LABEL_ROWS * LABEL_HEIGHT)) / (LABEL_ROWS + 1)
+OS_LABEL_COLUMNS = 2
+OS_LABEL_ROWS = 6
+OS_LABELS_PER_PAGE = OS_LABEL_COLUMNS * OS_LABEL_ROWS
+OS_LABEL_SLOT_WIDTH = 100 * mm
+OS_LABEL_SLOT_HEIGHT = 44.15 * mm
+OS_LABEL_WIDTH = 97 * mm
+OS_LABEL_HEIGHT = 42 * mm
+OS_LABEL_GAP_X = 4 * mm
+OS_LABEL_GAP_Y = 2 * mm
+OS_LABEL_MARGIN_X = (LABEL_PAGE_WIDTH - (OS_LABEL_COLUMNS * OS_LABEL_SLOT_WIDTH) - OS_LABEL_GAP_X) / 2
+OS_LABEL_MARGIN_Y = (LABEL_PAGE_HEIGHT - (OS_LABEL_ROWS * OS_LABEL_SLOT_HEIGHT) - (OS_LABEL_GAP_Y * (OS_LABEL_ROWS - 1))) / 2
 
 
 def clean_text(value: Any) -> str:
@@ -402,6 +413,75 @@ def load_os_summary_rows(
         )
 
     return sorted(rows, key=lambda row: (order_map.get(clean_text(row.get("Center")).upper(), len(order_map)), clean_text(row.get("Center"))))
+
+
+def load_os_label_subscriptions(
+    db: Session,
+    delivered_from: str | None,
+    cutoff_date: date,
+    centers: list[str],
+) -> list[dict[str, Any]]:
+    center_params: dict[str, Any] = {}
+    center_placeholders: list[str] = []
+    for index, center in enumerate(centers):
+        param_name = f"center_{index}"
+        center_params[param_name] = center
+        center_placeholders.append(f":{param_name}")
+
+    delivered_from_clause = ""
+    if delivered_from and delivered_from.strip():
+        center_params["delivered_from"] = delivered_from.strip()
+        delivered_from_clause = "AND UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)"
+
+    center_rows = db.execute(
+        text(
+            f"""
+            SELECT c.[Center]
+            FROM [dbo].[CenterMaster] c
+            WHERE c.[Center] IN ({", ".join(center_placeholders)})
+              {delivered_from_clause}
+            """
+        ),
+        center_params,
+    ).mappings().all()
+    center_records = [clean_text(row.get("Center")) for row in center_rows]
+    if not center_records:
+        return []
+
+    rows = []
+    subscription_sql = text(
+        """
+        SELECT
+            s.[Subscription_No],
+            s.[Language],
+            s.[Title],
+            s.[FName],
+            s.[MName],
+            s.[LName],
+            s.[Sub_ExpDate],
+            s.[Address],
+            s.[City],
+            s.[State],
+            s.[Country],
+            s.[Pin],
+            s.[PhoneNo],
+            s.[MobileNo],
+            s.[AbbL],
+            s.[Center]
+        FROM [dbo].[Subscription_New] s WITH (NOLOCK)
+        WHERE s.[Center] = :center
+        """
+    )
+    for center in center_records:
+        rows.extend(db.execute(subscription_sql, {"center": center}).mappings().all())
+    filtered_rows = []
+    for row in rows:
+        row_dict = dict(row)
+        expiry_date = parse_date_value(row_dict.get("Sub_ExpDate"))
+        if expiry_date is None or expiry_date < cutoff_date:
+            continue
+        filtered_rows.append(row_dict)
+    return sorted(filtered_rows, key=lambda row: (clean_text(row.get("Center")), subscription_sort_key(row)))
 
 
 def load_subscriptions_for_centers(
@@ -769,6 +849,70 @@ def draw_subscription_label(
     draw_label_text(pdf, x + width - 82, y + 15, "subscription valid", size=7)
     draw_label_text(pdf, x + 12, y + 3, f"Tel :- {phone_no}", size=6)
     draw_label_text(pdf, x + width / 2 + 4, y + 3, f"Tel :- {mobile_no}", size=6)
+
+
+def draw_os_subscription_label(
+    pdf: canvas.Canvas,
+    row: dict[str, Any],
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    label_text: str,
+) -> None:
+    top_center_line = y + height - 15
+    top_subscription_line = y + height - 30
+    bottom_state_line = y + 34
+    bottom_phone_line = y + 17
+
+    pdf.setLineWidth(0.35)
+    pdf.setDash(1, 3)
+    pdf.setStrokeColor(colors.black)
+    pdf.rect(x, y, width, height)
+    pdf.line(x, top_center_line, x + width, top_center_line)
+    pdf.line(x, top_subscription_line, x + width, top_subscription_line)
+    pdf.line(x, bottom_state_line, x + width, bottom_state_line)
+    pdf.line(x, bottom_phone_line, x + width, bottom_phone_line)
+    pdf.setDash()
+
+    watermark = clean_text(row.get("AbbL"))
+    if watermark:
+        pdf.saveState()
+        pdf.setFillColor(colors.Color(0, 0, 0, alpha=0.35))
+        pdf.setFont("Times-BoldItalic", 46)
+        pdf.drawCentredString(x + width / 2, y + height / 2 - 24, watermark)
+        pdf.restoreState()
+
+    center = clean_text(row.get("Center"))
+    subscription_no = clean_text(row.get("Subscription_No"))
+    language = clean_text(row.get("Language"))
+    expiry_date = parse_date_value(row.get("Sub_ExpDate"))
+    phone_no, mobile_no = contact_values(row)
+    address = clean_text(row.get("Address"))
+    city = clean_text(row.get("City"))
+    pin = clean_text(row.get("Pin"))
+    city_pin = f"{city} - {pin}".strip(" -")
+    state_nation = label_state_nation_text(row)
+
+    draw_label_text(pdf, x + 5, y + height - 10, "Center:-", size=6)
+    draw_label_text(pdf, x + 43, y + height - 10, center, size=6, bold=True)
+    draw_label_text(pdf, x + 6, y + height - 24, f"Sub# :- {subscription_no}", size=6)
+    draw_label_text(pdf, x + width / 2 - 16, y + height - 24, label_text, size=8, bold=True)
+    draw_label_text(pdf, x + width - 88, y + height - 24, f"Lang :- {language}", size=6)
+
+    current_y = y + height - 42
+    draw_label_wrapped_text(pdf, x + 7, current_y, subscriber_name(row), width - 14, size=6, bold=True, max_lines=1)
+    current_y -= 14
+    draw_label_wrapped_text(pdf, x + 7, current_y, address, width - 14, size=6, bold=True, max_lines=2, line_gap=8)
+    current_y -= 16
+    if city_pin:
+        draw_label_wrapped_text(pdf, x + 7, current_y, city_pin, width - 14, size=6, bold=True, max_lines=1)
+
+    draw_label_text(pdf, x + 7, y + 38, state_nation, size=6, bold=True)
+    draw_label_text(pdf, x + 7, y + 23, f"End :- {format_report_date(expiry_date)}", size=6)
+    draw_label_text(pdf, x + width - 88, y + 23, "SUBSCRIPTION VALID", size=6)
+    draw_label_text(pdf, x + 7, y + 6, f"Tel :- {phone_no}", size=6)
+    draw_label_text(pdf, x + width / 2 + 4, y + 6, f"Tel :- {mobile_no}", size=6)
 
 
 def hand_delivery_language_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -1667,6 +1811,52 @@ def build_os_summary_pdf(
     return buffer.getvalue()
 
 
+def build_os_labels_pdf(
+    db: Session,
+    delivered_from: str | None,
+    subscription_end_date: date,
+    center_list: list[str],
+    label_text: str,
+) -> bytes:
+    subscriptions = load_os_label_subscriptions(db, delivered_from, subscription_end_date, center_list)
+    if not subscriptions:
+        raise HTTPException(status_code=404, detail="No OS label records found for these filters.")
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=LABEL_PAGE_SIZE)
+
+    for index, row in enumerate(subscriptions):
+        slot = index % OS_LABELS_PER_PAGE
+        if index > 0 and slot == 0:
+            pdf.showPage()
+        column = slot % OS_LABEL_COLUMNS
+        row_index = slot // OS_LABEL_COLUMNS
+        slot_x = (
+            OS_LABEL_MARGIN_X
+            + column * (OS_LABEL_SLOT_WIDTH + OS_LABEL_GAP_X)
+            + ((OS_LABEL_SLOT_WIDTH - OS_LABEL_WIDTH) / 2)
+        )
+        slot_y = (
+            LABEL_PAGE_HEIGHT
+            - OS_LABEL_MARGIN_Y
+            - OS_LABEL_SLOT_HEIGHT
+            - row_index * (OS_LABEL_SLOT_HEIGHT + OS_LABEL_GAP_Y)
+            + ((OS_LABEL_SLOT_HEIGHT - OS_LABEL_HEIGHT) / 2)
+        )
+        draw_os_subscription_label(
+            pdf,
+            row,
+            slot_x,
+            slot_y,
+            OS_LABEL_WIDTH,
+            OS_LABEL_HEIGHT,
+            label_text,
+        )
+
+    pdf.save()
+    return buffer.getvalue()
+
+
 @router.get("/center-listing/pdf")
 def center_listing_report_pdf(
     delivered_from: str = Query(..., min_length=1),
@@ -1765,6 +1955,42 @@ def os_summary_report_pdf(
 
     filename_prefix = delivered_from.strip() if delivered_from and delivered_from.strip() else "os"
     filename = f"{filename_slug(filename_prefix)}-summary-{filename_slug(report_period)}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{quote(filename)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/os-labels/pdf")
+def os_labels_report_pdf(
+    delivered_from: str | None = Query(default=None),
+    subscription_end_date: date = Query(...),
+    center_list: str = Query(..., min_length=1),
+    label_text: str = Query(..., min_length=1),
+    disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        pdf_bytes = build_os_labels_pdf(
+            db=db,
+            delivered_from=delivered_from.strip() if delivered_from and delivered_from.strip() else None,
+            subscription_end_date=subscription_end_date,
+            center_list=parse_center_filter_list(center_list),
+            label_text=label_text.strip(),
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while generating OS labels: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate OS labels: {exc}") from exc
+
+    filename_prefix = delivered_from.strip() if delivered_from and delivered_from.strip() else "os"
+    filename = f"{filename_slug(filename_prefix)}-labels-{filename_slug(label_text)}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

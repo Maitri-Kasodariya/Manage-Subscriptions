@@ -276,3 +276,20 @@ export function osSummaryReportPdfUrl(params: {
 
   return `${api.defaults.baseURL}/reports/os-summary/pdf?${query.toString()}`;
 }
+
+export function osLabelsReportPdfUrl(params: {
+  delivered_from?: string;
+  subscription_end_date: string;
+  center_list: string;
+  label_text: string;
+  disposition?: 'inline' | 'attachment';
+}) {
+  const query = new URLSearchParams();
+  if (params.delivered_from?.trim()) query.set('delivered_from', params.delivered_from.trim());
+  query.set('subscription_end_date', params.subscription_end_date);
+  query.set('center_list', params.center_list);
+  query.set('label_text', params.label_text);
+  query.set('disposition', params.disposition ?? 'inline');
+
+  return `${api.defaults.baseURL}/reports/os-labels/pdf?${query.toString()}`;
+}

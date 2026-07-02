@@ -25,11 +25,19 @@ import {
   centerListingReportPdfUrl,
   courierSummaryReportPdfUrl,
   handDeliveryReportPdfUrl,
+  osLabelsReportPdfUrl,
   osSummaryReportPdfUrl,
   postReportPdfUrl,
 } from '../services/api';
 
-type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery' | 'courier-summary' | 'post' | 'os-summary';
+type ReportType =
+  | 'center-listing'
+  | 'center-labels'
+  | 'hand-delivery'
+  | 'courier-summary'
+  | 'post'
+  | 'os-summary'
+  | 'os-labels';
 type FilterCondition = 'AND' | 'OR';
 type SummaryFilterOperator = 'equals' | 'not_equals';
 type SummaryFilter = {
@@ -51,6 +59,20 @@ const osSummaryDefaultCenters = [
   'GERMANY_ASHRAM_ENGLISH',
   'ITALY',
   'MALAYSIA',
+  'NEPAL',
+  'NEPAL_KATHMANDU',
+  'NEW ZEALAND',
+  'SINGAPORE_ASHRAM_ENGLISH',
+  'SINGAPORE_ASHRAM_GUJRATI',
+  'SINGAPORE_ASHRAM_HINDI',
+  'SOUTH AFRICA',
+  'SWITZERLAND',
+  'U. A. E.',
+  'U. S. A.',
+  'UK_ASHRAM_ENGLISH',
+  'UK',
+  'UK_ASHRAM_GUJRATI',
+  'UK_ASHRAM_HINDI',
 ].join(', ');
 
 export default function ReportGeneration() {
@@ -67,11 +89,11 @@ export default function ReportGeneration() {
 
   const canGenerate = useMemo(
     () =>
-      (reportType === 'os-summary' || deliveredFrom.trim()) &&
+      (['os-summary', 'os-labels'].includes(reportType) || deliveredFrom.trim()) &&
       subscriptionEndDate &&
-      (reportType === 'center-labels' ? labelText.trim() : reportPeriod.trim()) &&
+      (['center-labels', 'os-labels'].includes(reportType) ? labelText.trim() : reportPeriod.trim()) &&
       (reportType === 'courier-summary' ? topRightText.trim() : true) &&
-      (reportType === 'os-summary' ? centerList.trim() : true),
+      (['os-summary', 'os-labels'].includes(reportType) ? centerList.trim() : true),
     [centerList, deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate, topRightText],
   );
 
@@ -136,6 +158,16 @@ export default function ReportGeneration() {
       });
     }
 
+    if (reportType === 'os-labels') {
+      return osLabelsReportPdfUrl({
+        delivered_from: deliveredFrom.trim() || undefined,
+        subscription_end_date: subscriptionEndDate,
+        center_list: centerList.trim(),
+        label_text: labelText.trim(),
+        disposition,
+      });
+    }
+
     return centerListingReportPdfUrl({
       delivered_from: deliveredFrom.trim(),
       report_period: reportPeriod.trim(),
@@ -146,12 +178,12 @@ export default function ReportGeneration() {
 
   function validate() {
     const missing = [];
-    if (reportType !== 'os-summary' && !deliveredFrom.trim()) missing.push('Delivered From');
+    if (!['os-summary', 'os-labels'].includes(reportType) && !deliveredFrom.trim()) missing.push('Delivered From');
     if (!subscriptionEndDate) missing.push('Subscription End Date');
-    if (reportType !== 'center-labels' && !reportPeriod.trim()) missing.push('Report Period');
-    if (reportType === 'center-labels' && !labelText.trim()) missing.push('Label Text');
+    if (!['center-labels', 'os-labels'].includes(reportType) && !reportPeriod.trim()) missing.push('Report Period');
+    if (['center-labels', 'os-labels'].includes(reportType) && !labelText.trim()) missing.push('Label Text');
     if (reportType === 'courier-summary' && !topRightText.trim()) missing.push('Top Right Text');
-    if (reportType === 'os-summary' && !centerList.trim()) missing.push('Center List');
+    if (['os-summary', 'os-labels'].includes(reportType) && !centerList.trim()) missing.push('Center List');
 
     if (missing.length > 0) {
       setError(`Please fill: ${missing.join(', ')}`);
@@ -174,7 +206,7 @@ export default function ReportGeneration() {
 
   function handleReportTypeChange(nextReportType: ReportType) {
     setReportType(nextReportType);
-    if (nextReportType === 'os-summary') {
+    if (['os-summary', 'os-labels'].includes(nextReportType)) {
       setCenterList((currentValue) => currentValue.trim() || osSummaryDefaultCenters);
     }
   }
@@ -231,22 +263,27 @@ export default function ReportGeneration() {
                 <MenuItem value="courier-summary">Courier Summary</MenuItem>
                 <MenuItem value="post">Post</MenuItem>
                 <MenuItem value="os-summary">OS Summary</MenuItem>
+                <MenuItem value="os-labels">OS Labels</MenuItem>
               </Select>
             </FormControl>
           </Grid>
           <Grid item xs={12} md={3}>
             <TextField
-              label={reportType === 'os-summary' ? 'Delivered From (optional)' : 'Delivered From'}
+              label={['os-summary', 'os-labels'].includes(reportType) ? 'Delivered From (optional)' : 'Delivered From'}
               size="small"
               value={deliveredFrom}
               onChange={(event) => setDeliveredFrom(event.target.value)}
               placeholder="Example: GOREGAON"
-              helperText={reportType === 'os-summary' ? 'Leave blank to use each center database value.' : undefined}
-              required={reportType !== 'os-summary'}
+              helperText={
+                ['os-summary', 'os-labels'].includes(reportType)
+                  ? 'Leave blank to use each center database value.'
+                  : undefined
+              }
+              required={!['os-summary', 'os-labels'].includes(reportType)}
               fullWidth
             />
           </Grid>
-          {reportType !== 'center-labels' && (
+          {!['center-labels', 'os-labels'].includes(reportType) && (
             <Grid item xs={12} md={3}>
               <TextField
                 label="Report Period"
@@ -259,7 +296,7 @@ export default function ReportGeneration() {
               />
             </Grid>
           )}
-          {reportType === 'center-labels' && (
+          {['center-labels', 'os-labels'].includes(reportType) && (
             <Grid item xs={12} md={3}>
               <TextField
                 label="Label Text"
@@ -285,7 +322,7 @@ export default function ReportGeneration() {
               />
             </Grid>
           )}
-          {reportType === 'os-summary' && (
+          {['os-summary', 'os-labels'].includes(reportType) && (
             <Grid item xs={12}>
               <TextField
                 label="Center List"
