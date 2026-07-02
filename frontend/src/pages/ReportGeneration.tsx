@@ -25,10 +25,11 @@ import {
   centerListingReportPdfUrl,
   courierSummaryReportPdfUrl,
   handDeliveryReportPdfUrl,
+  osSummaryReportPdfUrl,
   postReportPdfUrl,
 } from '../services/api';
 
-type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery' | 'courier-summary' | 'post';
+type ReportType = 'center-listing' | 'center-labels' | 'hand-delivery' | 'courier-summary' | 'post' | 'os-summary';
 type FilterCondition = 'AND' | 'OR';
 type SummaryFilterOperator = 'equals' | 'not_equals';
 type SummaryFilter = {
@@ -42,6 +43,16 @@ function createSummaryFilter(id: number): SummaryFilter {
   return { id, condition: 'AND', operator: 'equals', value: '' };
 }
 
+const osSummaryDefaultCenters = [
+  'AUSTRALIA',
+  'AUSTRIA',
+  'CANADA',
+  'GERMANY',
+  'GERMANY_ASHRAM_ENGLISH',
+  'ITALY',
+  'MALAYSIA',
+].join(', ');
+
 export default function ReportGeneration() {
   const [reportType, setReportType] = useState<ReportType>('center-listing');
   const [deliveredFrom, setDeliveredFrom] = useState('');
@@ -49,17 +60,19 @@ export default function ReportGeneration() {
   const [subscriptionEndDate, setSubscriptionEndDate] = useState('');
   const [labelText, setLabelText] = useState('MJ26');
   const [topRightText, setTopRightText] = useState('');
+  const [centerList, setCenterList] = useState(osSummaryDefaultCenters);
   const [transportFilters, setTransportFilters] = useState<SummaryFilter[]>([createSummaryFilter(1)]);
   const [previewUrl, setPreviewUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const canGenerate = useMemo(
     () =>
-      deliveredFrom.trim() &&
+      (reportType === 'os-summary' || deliveredFrom.trim()) &&
       subscriptionEndDate &&
       (reportType === 'center-labels' ? labelText.trim() : reportPeriod.trim()) &&
-      (reportType === 'courier-summary' ? topRightText.trim() : true),
-    [deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate, topRightText],
+      (reportType === 'courier-summary' ? topRightText.trim() : true) &&
+      (reportType === 'os-summary' ? centerList.trim() : true),
+    [centerList, deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate, topRightText],
   );
 
   const activeTransportFilters = useMemo(
@@ -113,6 +126,16 @@ export default function ReportGeneration() {
       });
     }
 
+    if (reportType === 'os-summary') {
+      return osSummaryReportPdfUrl({
+        delivered_from: deliveredFrom.trim() || undefined,
+        report_period: reportPeriod.trim(),
+        subscription_end_date: subscriptionEndDate,
+        center_list: centerList.trim(),
+        disposition,
+      });
+    }
+
     return centerListingReportPdfUrl({
       delivered_from: deliveredFrom.trim(),
       report_period: reportPeriod.trim(),
@@ -123,11 +146,12 @@ export default function ReportGeneration() {
 
   function validate() {
     const missing = [];
-    if (!deliveredFrom.trim()) missing.push('Delivered From');
+    if (reportType !== 'os-summary' && !deliveredFrom.trim()) missing.push('Delivered From');
     if (!subscriptionEndDate) missing.push('Subscription End Date');
     if (reportType !== 'center-labels' && !reportPeriod.trim()) missing.push('Report Period');
     if (reportType === 'center-labels' && !labelText.trim()) missing.push('Label Text');
     if (reportType === 'courier-summary' && !topRightText.trim()) missing.push('Top Right Text');
+    if (reportType === 'os-summary' && !centerList.trim()) missing.push('Center List');
 
     if (missing.length > 0) {
       setError(`Please fill: ${missing.join(', ')}`);
@@ -146,6 +170,13 @@ export default function ReportGeneration() {
   function handleDownload() {
     if (!validate()) return;
     window.open(buildUrl('attachment'), '_blank', 'noopener,noreferrer');
+  }
+
+  function handleReportTypeChange(nextReportType: ReportType) {
+    setReportType(nextReportType);
+    if (nextReportType === 'os-summary') {
+      setCenterList((currentValue) => currentValue.trim() || osSummaryDefaultCenters);
+    }
   }
 
   function updateTransportFilter(id: number, patch: Partial<SummaryFilter>) {
@@ -192,24 +223,26 @@ export default function ReportGeneration() {
               <Select
                 label="Report Type"
                 value={reportType}
-                onChange={(event) => setReportType(event.target.value as ReportType)}
+                onChange={(event) => handleReportTypeChange(event.target.value as ReportType)}
               >
                 <MenuItem value="center-listing">Center Listing Report</MenuItem>
                 <MenuItem value="center-labels">Center Labels</MenuItem>
                 <MenuItem value="hand-delivery">Hand Delivery</MenuItem>
                 <MenuItem value="courier-summary">Courier Summary</MenuItem>
                 <MenuItem value="post">Post</MenuItem>
+                <MenuItem value="os-summary">OS Summary</MenuItem>
               </Select>
             </FormControl>
           </Grid>
           <Grid item xs={12} md={3}>
             <TextField
-              label="Delivered From"
+              label={reportType === 'os-summary' ? 'Delivered From (optional)' : 'Delivered From'}
               size="small"
               value={deliveredFrom}
               onChange={(event) => setDeliveredFrom(event.target.value)}
               placeholder="Example: GOREGAON"
-              required
+              helperText={reportType === 'os-summary' ? 'Leave blank to use each center database value.' : undefined}
+              required={reportType !== 'os-summary'}
               fullWidth
             />
           </Grid>
@@ -247,6 +280,21 @@ export default function ReportGeneration() {
                 value={topRightText}
                 onChange={(event) => setTopRightText(event.target.value)}
                 placeholder="LALJI MULJI"
+                required
+                fullWidth
+              />
+            </Grid>
+          )}
+          {reportType === 'os-summary' && (
+            <Grid item xs={12}>
+              <TextField
+                label="Center List"
+                size="small"
+                value={centerList}
+                onChange={(event) => setCenterList(event.target.value)}
+                helperText="Use comma-separated or one-per-line center names."
+                minRows={2}
+                multiline
                 required
                 fullWidth
               />

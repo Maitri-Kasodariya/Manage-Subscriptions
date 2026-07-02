@@ -302,28 +302,29 @@ def list_centers(
 
     where_sql = f" WHERE {where_clause}" if where_clause else ""
     columns_sql = ", ".join(f"[{column}]" for column in selected_columns)
-    pagination_sql = " OFFSET :skip ROWS"
-
-    if limit is not None:
-        params["limit"] = limit
-        pagination_sql += " FETCH NEXT :limit ROWS ONLY"
-
     total = db.execute(
         text(f"SELECT COUNT_BIG(*) FROM [dbo].[CenterMaster]{where_sql}"),
         params,
     ).scalar_one()
+
+    top_sql = ""
+    if limit is not None:
+        top_count = skip + limit
+        top_sql = f"TOP {top_count}"
+
     rows = db.execute(
         text(
             f"""
-            SELECT {columns_sql}
+            SELECT {top_sql} {columns_sql}
             FROM [dbo].[CenterMaster]
             {where_sql}
             ORDER BY [Center]
-            {pagination_sql}
             """
         ),
         params,
     ).mappings().all()
+    if limit is not None:
+        rows = rows[skip : skip + limit]
 
     return CenterListResponse(items=[dict(row) for row in rows], total=int(total), skip=skip, limit=limit)
 
