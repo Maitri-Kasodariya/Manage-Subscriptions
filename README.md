@@ -1,43 +1,75 @@
 # Manage Subscriptions
 
-Local-first setup for a FastAPI + React app connected to an existing Microsoft SQL Server database.
+Local-first subscription management app for an existing Microsoft SQL Server database.
 
-## Folder Structure
+The app has:
+
+- FastAPI backend
+- React + TypeScript + Material UI frontend
+- SQLAlchemy + pyodbc connection to SQL Server
+- Excel renewal import workflow
+- Center and subscription CRUD/search
+- PDF report generation
+
+No Docker is required. The app uses the existing database and does not create new tables during normal setup.
+
+## Project Structure
 
 ```text
 .
-├── backend
-│   ├── app
-│   │   ├── __init__.py
-│   │   ├── config.py
-│   │   ├── db.py
-│   │   └── main.py
-│   ├── .env.example
-│   └── requirements.txt
-├── frontend
-│   ├── src
-│   │   ├── api.ts
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   ├── .env.example
-│   ├── index.html
-│   ├── package.json
-│   ├── tsconfig.json
-│   ├── tsconfig.node.json
-│   └── vite.config.ts
-└── .vscode
-    ├── extensions.json
-    └── settings.json
+|-- backend/
+|   |-- app/
+|   |   |-- api/
+|   |   |-- core/
+|   |   |-- db/
+|   |   |-- models/
+|   |   |-- schemas/
+|   |   |-- services/
+|   |   |-- tests/
+|   |   |-- config.py
+|   |   |-- database.py
+|   |   `-- main.py
+|   |-- .env.example
+|   `-- requirements.txt
+|-- frontend/
+|   |-- src/
+|   |   |-- components/
+|   |   |-- layouts/
+|   |   |-- pages/
+|   |   |-- services/
+|   |   `-- types/
+|   `-- package.json
+|-- .gitignore
+`-- README.md
 ```
 
 ## Prerequisites
 
-- Python 3.9 or newer
-- Node.js 18 or newer
-- SQL Server access to the existing database
-- Microsoft ODBC Driver for SQL Server installed
+Install these before running the project:
 
-## Backend Installation
+- Python 3.10 or newer
+- Node.js 18 or newer
+- Microsoft SQL Server access
+- Microsoft ODBC Driver for SQL Server
+- VS Code, recommended
+
+The backend uses `pyodbc`, so the SQL Server ODBC driver must be installed on the machine running the backend.
+
+## Database
+
+The app expects an existing SQL Server database with these tables:
+
+- `dbo.CenterMaster`
+- `dbo.Subscription_New`
+
+The current code maps these as:
+
+- Centers: `CenterMaster`
+- Subscriptions: `Subscription_New`
+
+## Backend Setup
+
+Open PowerShell in the project root:
 
 ```powershell
 cd backend
@@ -48,35 +80,42 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and set your SQL Server values:
+Edit `backend/.env` with your SQL Server details:
 
-```text
-MSSQL_DRIVER="ODBC Driver 17 for SQL Server"
-MSSQL_SERVER=localhost
-MSSQL_PORT=1433
-MSSQL_DATABASE=YourDatabaseName
-MSSQL_USERNAME=YourSqlUsername
-MSSQL_PASSWORD=YourSqlPassword
-MSSQL_TRUSTED_CONNECTION=false
-MSSQL_TRUST_SERVER_CERTIFICATE=true
+```env
+APP_NAME="Manage Subscriptions API"
+APP_ENV=local
+API_HOST=127.0.0.1
+API_PORT=8000
+
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+
+DB_HOST=localhost
+DB_PORT=1433
+DB_NAME=MY_DATABASE
+DB_USER=MY_USER
+DB_PASSWORD=MY_PASSWORD
+DB_DRIVER=ODBC Driver 18 for SQL Server
+
+DB_ENCRYPT=false
+DB_TRUST_SERVER_CERTIFICATE=true
 ```
 
-For a named SQL Server instance, use the SSMS server name directly:
+For Windows Authentication, leave `DB_USER` and `DB_PASSWORD` empty:
 
-```text
-MSSQL_SERVER=DESKTOP-ABC123\SQLEXPRESS
-MSSQL_PORT=1433
+```env
+DB_USER=
+DB_PASSWORD=
 ```
 
-The backend will use the named instance and will not append `,1433`.
+For a named SQL Server instance, put the instance in `DB_HOST`:
 
-For Windows Authentication, use:
-
-```text
-MSSQL_TRUSTED_CONNECTION=true
+```env
+DB_HOST=DESKTOP-NAME\SQLEXPRESS
+DB_PORT=1433
 ```
 
-Then start the backend:
+Start the backend:
 
 ```powershell
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
@@ -87,17 +126,24 @@ Open:
 ```text
 http://127.0.0.1:8000/docs
 http://127.0.0.1:8000/health
-http://127.0.0.1:8000/schema/tables
 ```
 
-## Frontend Installation
+Expected health response:
 
-Open a second terminal:
+```json
+{
+  "status": "ok",
+  "database": "connected"
+}
+```
+
+## Frontend Setup
+
+Open a second PowerShell terminal in the project root:
 
 ```powershell
 cd frontend
 npm install
-Copy-Item .env.example .env
 npm run dev
 ```
 
@@ -107,11 +153,114 @@ Open:
 http://127.0.0.1:5173
 ```
 
-## VS Code Setup
+The frontend API base URL defaults to:
 
-Recommended extensions are listed in `.vscode/extensions.json`.
+```text
+http://127.0.0.1:8000
+```
 
-Use two terminals:
+If needed, create `frontend/.env`:
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+## Common Commands
+
+Backend compile check:
+
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m compileall app
+```
+
+Frontend production build:
+
+```powershell
+cd frontend
+npm run build
+```
+
+Frontend preview build:
+
+```powershell
+cd frontend
+npm run preview
+```
+
+## Main Features
+
+Frontend pages:
+
+- Dashboard
+- Centers
+- Subscriptions
+- Renewal Import
+- Report Generation
+
+Backend API groups:
+
+- `GET /health`
+- `GET /centers`
+- `GET /centers/{id}`
+- `POST /centers`
+- `PUT /centers/{id}`
+- `DELETE /centers/{id}`
+- `GET /subscriptions`
+- `GET /subscriptions/{id}`
+- `POST /subscriptions`
+- `PUT /subscriptions/{id}`
+- `DELETE /subscriptions/{id}`
+- `POST /imports/read`
+- `POST /imports/commit`
+- `GET /imports/subscriptions/{subscription_no}/exists`
+- `GET /reports/center-listing/pdf`
+- `GET /reports/center-labels/pdf`
+- `GET /reports/hand-delivery/pdf`
+- `GET /reports/courier-summary/pdf`
+- `GET /reports/post/pdf`
+
+## Renewal Import Flow
+
+The Renewal Import page can:
+
+1. Upload an Excel file.
+2. Read rows from the file.
+3. Match rows by `Subscription_No`.
+4. Show existing database values beside incoming Excel values.
+5. Let the user choose which incoming fields to keep.
+6. Commit one renewal record at a time.
+
+The commit endpoint updates existing subscriptions or creates new rows based on the submitted action.
+
+## Report Generation
+
+The Report Generation page creates PDF reports from existing data.
+
+Available report types:
+
+- Center Listing Report
+- Center Labels
+- Hand Delivery
+- Courier Summary
+- Post
+
+Common inputs:
+
+- Delivered From
+- Subscription End Date
+- Report Period, for summary/listing reports
+- Label Text, for center labels
+- Transport filters, for courier summary
+
+PDF preview opens inside the app. Download creates a PDF file from the same backend endpoint.
+
+## VS Code Tips
+
+Use two integrated terminals:
+
+Terminal 1:
 
 ```powershell
 cd backend
@@ -119,22 +268,62 @@ cd backend
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
+Terminal 2:
+
 ```powershell
 cd frontend
 npm run dev
 ```
 
-## Database Notes
+Recommended VS Code extensions:
 
-This setup reads from the existing SQL Server database. It does not create tables.
+- Python
+- Pylance
+- ESLint
+- Prettier
+- SQL Server, optional
 
-Known existing tables:
+## Troubleshooting
 
-- `dbo.CenterMaster`
-- `dbo.Subscription_New`
+Backend cannot connect to SQL Server:
 
-Known relationship:
+- Check `backend/.env`.
+- Confirm SQL Server is running.
+- Confirm the ODBC driver name exactly matches an installed driver.
+- Try opening the same server/database in SSMS.
+- If using ODBC Driver 18 locally, keep:
 
-- `Subscription_New.Center` logically relates to `CenterMaster.Center`
-- No SQL Server foreign key is currently enforced
-- Some subscriptions currently have center values missing from `CenterMaster`
+```env
+DB_ENCRYPT=false
+DB_TRUST_SERVER_CERTIFICATE=true
+```
+
+Frontend shows network error:
+
+- Confirm backend is running at `http://127.0.0.1:8000`.
+- Open `http://127.0.0.1:8000/health`.
+- Check `frontend/.env` if you changed `VITE_API_BASE_URL`.
+
+Report preview is blank or slow:
+
+- Check that backend is running.
+- Test the report endpoint from Swagger at `http://127.0.0.1:8000/docs`.
+- Large Delivered From values can generate large PDFs and may take a few seconds.
+
+PowerShell blocks virtualenv activation:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+Then reopen PowerShell and activate again:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+## Notes
+
+- Do not commit `backend/.env` or `frontend/.env`.
+- Do not commit generated folders like `frontend/dist`, `frontend/node_modules`, or Python cache folders.
+- `*.tsbuildinfo` files are TypeScript build cache and are ignored.

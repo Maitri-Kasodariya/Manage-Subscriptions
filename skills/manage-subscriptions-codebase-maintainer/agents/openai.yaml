@@ -1,0 +1,4 @@
+interface:
+  display_name: "Maintain Manage Subscriptions Code"
+  short_description: "Modify this app safely."
+  default_prompt: "Use this project skill to understand the Manage Subscriptions codebase and implement the requested change safely."

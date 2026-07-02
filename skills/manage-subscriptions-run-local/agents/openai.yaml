@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run Manage Subscriptions Locally"
+  short_description: "Start and verify the local app."
+  default_prompt: "Set up and run this Manage Subscriptions project locally, then verify backend health and frontend availability."
