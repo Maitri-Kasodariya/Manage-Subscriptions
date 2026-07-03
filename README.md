@@ -196,6 +196,7 @@ Frontend pages:
 - Dashboard
 - Centers
 - Subscriptions
+- Subscription Import
 - Renewal Import
 - Report Generation
 
@@ -220,6 +221,8 @@ Backend API groups:
 - `GET /reports/hand-delivery/pdf`
 - `GET /reports/courier-summary/pdf`
 - `GET /reports/post/pdf`
+- `GET /reports/os-summary/pdf`
+- `GET /reports/os-labels/pdf`
 
 ## Renewal Import Flow
 
@@ -234,6 +237,19 @@ The Renewal Import page can:
 
 The commit endpoint updates existing subscriptions or creates new rows based on the submitted action.
 
+## Subscription Import Flow
+
+The Subscription Import page can:
+
+1. Upload an Excel file.
+2. Read rows from the file.
+3. Auto-map Excel columns to subscription database fields.
+4. Show a preview table.
+5. Mark rows as `Needs Fix` only when `Subscription_No` is empty or duplicated inside the Excel file.
+6. Commit valid rows as new subscriptions.
+
+The scan step does not write to the database. Database inserts happen only when the user clicks `Commit Valid Rows`.
+
 ## Report Generation
 
 The Report Generation page creates PDF reports from existing data.
@@ -245,6 +261,8 @@ Available report types:
 - Hand Delivery
 - Courier Summary
 - Post
+- OS Summary
+- OS Labels
 
 Common inputs:
 
@@ -252,9 +270,18 @@ Common inputs:
 - Subscription End Date
 - Report Period, for summary/listing reports
 - Label Text, for center labels
+- Center List, for overseas reports
 - Transport filters, for courier summary
 
 PDF preview opens inside the app. Download creates a PDF file from the same backend endpoint.
+
+OS report notes:
+
+- OS Summary and OS Labels use an exact center list filter.
+- Delivered From is optional for OS Summary and OS Labels. If blank, each center's database value is used where needed.
+- OS Labels use ST-12 layout: A4 portrait, 12 labels per page, 2 columns x 6 rows.
+- Each ST-12 slot is `100 mm x 44.15 mm`; the printed label box is slightly smaller at `97 mm x 42 mm` to avoid printer overflow.
+- OS Labels can be heavy. Keep an index on `dbo.Subscription_New (Center, Sub_ExpDate)` for acceptable report generation time.
 
 ## VS Code Tips
 
@@ -285,6 +312,8 @@ Recommended VS Code extensions:
 
 ## Troubleshooting
 
+For a fuller issue-by-issue guide, see `COMMON_ISSUES.md`.
+
 Backend cannot connect to SQL Server:
 
 - Check `backend/.env`.
@@ -309,6 +338,7 @@ Report preview is blank or slow:
 - Check that backend is running.
 - Test the report endpoint from Swagger at `http://127.0.0.1:8000/docs`.
 - Large Delivered From values can generate large PDFs and may take a few seconds.
+- For OS Labels, confirm `dbo.Subscription_New` has an index on `(Center, Sub_ExpDate)`.
 
 PowerShell blocks virtualenv activation:
 

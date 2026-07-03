@@ -4,6 +4,7 @@ import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import MenuIcon from '@mui/icons-material/Menu';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   AppBar,
   Box,
@@ -22,6 +23,7 @@ export type AppPage =
   | 'dashboard'
   | 'centers'
   | 'subscriptions'
+  | 'subscription-import'
   | 'renewal-import'
   | 'report-generation'
   | 'create-center'
@@ -41,6 +43,7 @@ const navigationItems: NavigationItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
   { id: 'centers', label: 'Centers', icon: <BusinessIcon /> },
   { id: 'subscriptions', label: 'Subscriptions', icon: <AssessmentIcon /> },
+  { id: 'subscription-import', label: 'Subscription Import', icon: <UploadFileIcon /> },
   { id: 'renewal-import', label: 'Renewal Import', icon: <CompareArrowsIcon /> },
   { id: 'report-generation', label: 'Report Generation', icon: <PictureAsPdfIcon /> },
 ];
@@ -49,6 +52,7 @@ const pageLabels: Record<AppPage, string> = {
   dashboard: 'Dashboard',
   centers: 'Centers',
   subscriptions: 'Subscriptions',
+  'subscription-import': 'Subscription Import',
   'renewal-import': 'Renewal Import',
   'report-generation': 'Report Generation',
   'create-center': 'Create Center',

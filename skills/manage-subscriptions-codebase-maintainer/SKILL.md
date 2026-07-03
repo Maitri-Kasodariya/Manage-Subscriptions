@@ -51,6 +51,7 @@ frontend/src/pages/Centers.tsx       centers table/filter UI
 frontend/src/pages/Subscriptions.tsx subscriptions table/filter UI
 frontend/src/pages/CreateRecord.tsx  center/subscription create/edit form
 frontend/src/pages/RenewalImport.tsx Excel renewal comparison/commit UI
+frontend/src/pages/SubscriptionImport.tsx Excel new subscription import UI
 frontend/src/pages/ReportGeneration.tsx report inputs, preview, download
 ```
 
@@ -268,6 +269,29 @@ Upload Excel
 
 Do not reintroduce the old removed Import Excel / Review Errors validation workflow unless the user explicitly asks.
 
+### Subscription Import
+
+Files:
+
+```text
+frontend/src/pages/SubscriptionImport.tsx
+backend/app/api/imports.py
+frontend/src/services/api.ts
+frontend/src/types/api.ts
+```
+
+Current flow:
+
+```text
+Upload Excel
+  -> POST /imports/read
+  -> frontend auto-maps columns
+  -> scan marks Needs Fix only for empty Subscription_No or duplicate Subscription_No in the file
+  -> Commit Valid Rows sends status=New rows to POST /imports/commit
+```
+
+Do not add broad required-field scan checks unless the user explicitly asks. Missing non-Subscription_No values should be allowed through scan and reported as commit failures if the backend/database rejects the row.
+
 ### Reports
 
 Files:
@@ -285,6 +309,8 @@ Report types:
 - Hand Delivery
 - Courier Summary
 - Post
+- OS Summary
+- OS Labels
 
 Backend report flow:
 
@@ -310,6 +336,16 @@ Performance notes:
 - Keep SQL queries compact.
 - Avoid huge `IN (...)` parameter lists if a join can filter by `CenterMaster.DeliveredFrom`.
 - Keep DeliveredFrom matching exact unless the user asks for contains/fuzzy behavior.
+- OS Summary and OS Labels use an exact center list. `DeliveredFrom` is optional for these report types.
+- OS Labels use ST-12 sizing on A4 portrait: 12 labels per page, 2 columns x 6 rows. The physical slot is `100 mm x 44.15 mm`; the printed box is intentionally smaller at `97 mm x 42 mm` to avoid printer overflow.
+- OS Labels read subscriptions per center and use `WITH (NOLOCK)` because the report is read-only. Keep the Python-side sort after loading rows.
+- For OS Labels performance, the database should have an index on `dbo.Subscription_New (Center, Sub_ExpDate)`. Do not create indexes without explicit user approval.
+
+Default overseas center list for OS Summary and OS Labels:
+
+```text
+AUSTRALIA, AUSTRIA, CANADA, GERMANY, GERMANY_ASHRAM_ENGLISH, ITALY, MALAYSIA, NEPAL, NEPAL_KATHMANDU, NEW ZEALAND, SINGAPORE_ASHRAM_ENGLISH, SINGAPORE_ASHRAM_GUJRATI, SINGAPORE_ASHRAM_HINDI, SOUTH AFRICA, SWITZERLAND, U. A. E., U. S. A., UK_ASHRAM_ENGLISH, UK, UK_ASHRAM_GUJRATI, UK_ASHRAM_HINDI
+```
 
 ## Validation Commands
 

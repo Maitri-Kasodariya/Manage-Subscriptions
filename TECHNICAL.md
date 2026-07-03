@@ -3,6 +3,7 @@
 This document explains how the project is structured and where to make changes. It is intended for a developer who did not build the app but needs to maintain or extend it.
 
 For install and run instructions, see `README.md`.
+For common failures, causes, and fixes, see `COMMON_ISSUES.md`.
 
 ## System Overview
 
@@ -296,6 +297,8 @@ Important behavior:
 
 - `.xlsx` and `.xls` are supported.
 - The endpoint reads Excel rows but does not validate old import rules.
+- Subscription Import frontend scan only checks that `Subscription_No` is present and not duplicated inside the Excel file.
+- Other missing/invalid fields are allowed through the scan and are reported by backend/database commit errors if insertion fails.
 - Commit uses database writes. Be careful when testing against production data.
 
 Commit behavior:
@@ -330,6 +333,8 @@ Routes:
 - `GET /reports/hand-delivery/pdf`
 - `GET /reports/courier-summary/pdf`
 - `GET /reports/post/pdf`
+- `GET /reports/os-summary/pdf`
+- `GET /reports/os-labels/pdf`
 
 Responsibilities:
 
@@ -361,6 +366,28 @@ Frontend builds report URL
 Important performance note:
 
 For center listing and labels, `load_subscriptions_for_centers` joins `Subscription_New` to `CenterMaster` by center name and filters by `DeliveredFrom`. This avoids creating a huge `IN (...)` query for delivered-from values like `GOREGAON`.
+
+For OS reports, center filtering is exact and driven by a user-provided center list. `parse_center_filter_list` accepts comma-separated or newline-separated values and removes duplicates. OS Summary uses `load_os_summary_rows`. OS Labels uses `load_os_label_subscriptions` and reads subscriptions per center to avoid bad SQL Server plans for large `IN (...)` lists.
+
+OS Labels layout:
+
+- Report type: `OS Labels`
+- Backend endpoint: `GET /reports/os-labels/pdf`
+- Frontend URL builder: `osLabelsReportPdfUrl`
+- Frontend option: `os-labels` in `ReportGeneration.tsx`
+- Sheet: A4 portrait
+- Label format: ST-12, 12 labels per page, 2 columns x 6 rows
+- Physical slot: `100 mm x 44.15 mm`
+- Printed box: `97 mm x 42 mm`, centered inside the slot to avoid printer overflow
+- Watermark: `AbbL`
+- Label text default: `MJ26`
+
+OS Summary and OS Labels:
+
+- `Delivered From` is optional. When blank, the backend does not filter by delivered-from.
+- `Center List` is required and should use exact center names from `CenterMaster.Center`.
+- Subscriptions are eligible when `Sub_ExpDate >= subscription_end_date`.
+- For good performance, keep an index on `dbo.Subscription_New (Center, Sub_ExpDate)`.
 
 SQL Server compatibility note:
 
@@ -590,6 +617,28 @@ Related backend:
 - `backend/app/api/imports.py`
 - `backend/app/api/subscriptions.py`
 
+### Subscription Import
+
+File: `frontend/src/pages/SubscriptionImport.tsx`
+
+Responsibilities:
+
+- Upload Excel file.
+- Auto-map Excel columns to subscription fields.
+- Show preview rows.
+- Mark `Needs Fix` only for empty `Subscription_No` or duplicate `Subscription_No` inside the same Excel file.
+- Commit valid rows as `New` subscriptions through `POST /imports/commit`.
+- Show per-row commit results.
+
+Related frontend API functions:
+
+- `uploadImportRows`
+- `commitImportRows`
+
+Related backend:
+
+- `backend/app/api/imports.py`
+
 ### Report Generation
 
 File: `frontend/src/pages/ReportGeneration.tsx`
@@ -608,6 +657,8 @@ Related frontend URL builders:
 - `handDeliveryReportPdfUrl`
 - `courierSummaryReportPdfUrl`
 - `postReportPdfUrl`
+- `osSummaryReportPdfUrl`
+- `osLabelsReportPdfUrl`
 
 Related backend:
 
@@ -755,6 +806,7 @@ Manual checks:
 - Centers list loads.
 - Subscriptions list loads.
 - Create/edit form opens from the first column link.
+- Subscription Import can scan Excel and show preview rows.
 - Renewal Import can read Excel.
 - Report Generation preview and download work.
 
@@ -765,6 +817,7 @@ Manual checks:
 - `CenterMaster.Center` and `Subscription_New.Center` are logically related but not enforced by a SQL Server foreign key.
 - Some data values may not match perfectly between centers and subscriptions.
 - Report generation can be heavy for Delivered From values that include many centers.
+- OS Labels can be heavy because it may generate hundreds of labels. The database should have an index on `Subscription_New.Center` and preferably `(Center, Sub_ExpDate)`.
 - SQL Server compatibility differs by installation; avoid newer SQL functions unless tested on the target server.
 
 ## Generated Files
@@ -801,5 +854,6 @@ Centers page                   frontend/src/pages/Centers.tsx
 Subscriptions page             frontend/src/pages/Subscriptions.tsx
 Create/edit page               frontend/src/pages/CreateRecord.tsx
 Renewal import page            frontend/src/pages/RenewalImport.tsx
+Subscription import page       frontend/src/pages/SubscriptionImport.tsx
 Report generation page         frontend/src/pages/ReportGeneration.tsx
 ```

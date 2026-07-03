@@ -5,6 +5,7 @@ import CreateRecord from './pages/CreateRecord';
 import Dashboard from './pages/Dashboard';
 import ReportGeneration from './pages/ReportGeneration';
 import RenewalImport from './pages/RenewalImport';
+import SubscriptionImport from './pages/SubscriptionImport';
 import Subscriptions from './pages/Subscriptions';
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
       'dashboard',
       'centers',
       'subscriptions',
+      'subscription-import',
       'renewal-import',
       'report-generation',
       'create-center',
@@ -40,6 +42,8 @@ export default function App() {
         return <Centers />;
       case 'subscriptions':
         return <Subscriptions />;
+      case 'subscription-import':
+        return <SubscriptionImport />;
       case 'renewal-import':
         return <RenewalImport />;
       case 'report-generation':

@@ -16,6 +16,7 @@ It helps users:
 - Search and filter existing data.
 - Create, update, and delete center/subscription records.
 - Import renewal Excel files.
+- Import new subscription Excel files.
 - Compare incoming renewal data with existing database data.
 - Generate printable PDF reports.
 
@@ -118,6 +119,32 @@ Important behavior:
 - Database changes happen only when the user commits a row.
 - Renewal updates are based on `Subscription_No`.
 
+### Subscription Import
+
+The Subscription Import page supports Excel-based creation of new subscription rows.
+
+Main functions:
+
+- Upload an Excel file.
+- Read Excel rows.
+- Auto-map common Excel column names to subscription database fields.
+- Show a preview table.
+- Mark rows as `Needs Fix` only when `Subscription_No` is empty or duplicated inside the same Excel file.
+- Commit valid rows as new subscriptions.
+- Show per-row success/failure results after commit.
+
+Typical use cases:
+
+- Import a new subscription Excel sheet.
+- Quickly scan whether subscription numbers are present and unique.
+- Insert valid rows without using the renewal comparison screen.
+
+Important behavior:
+
+- Excel upload and scan do not write to the database.
+- Database inserts happen only when `Commit Valid Rows` is clicked.
+- Other missing fields are not blocked during scan; if the database/backend rejects a row, the error appears in commit results.
+
 ### Report Generation
 
 The Report Generation page creates printable PDF reports from existing center and subscription data.
@@ -136,6 +163,7 @@ Common report inputs:
 - Report Period
 - Label Text, for labels
 - Transport filters, for courier summary
+- Center List, for overseas summary/labels
 
 Available report types:
 
@@ -144,6 +172,8 @@ Available report types:
 - Hand Delivery
 - Courier Summary
 - Post
+- OS Summary
+- OS Labels
 
 ## Report Types
 
@@ -301,6 +331,76 @@ Rules:
 - Transport is filtered as `POST`.
 - Subscriptions must be valid as of the selected Subscription End Date.
 
+### OS Summary
+
+Creates an overseas center summary report.
+
+Inputs:
+
+- Delivered From, optional
+- Report Period
+- Subscription End Date
+- Center List
+
+Default center list:
+
+```text
+AUSTRALIA, AUSTRIA, CANADA, GERMANY, GERMANY_ASHRAM_ENGLISH, ITALY, MALAYSIA, NEPAL, NEPAL_KATHMANDU, NEW ZEALAND, SINGAPORE_ASHRAM_ENGLISH, SINGAPORE_ASHRAM_GUJRATI, SINGAPORE_ASHRAM_HINDI, SOUTH AFRICA, SWITZERLAND, U. A. E., U. S. A., UK_ASHRAM_ENGLISH, UK, UK_ASHRAM_GUJRATI, UK_ASHRAM_HINDI
+```
+
+Main output:
+
+- Center rows.
+- Language-wise counts.
+- Total valid subscriptions.
+- Sent by / transport value from the center database.
+- Delivered To from the center database.
+- Delivered From from the center database.
+
+Rules:
+
+- Centers are filtered by exact center names from the Center List.
+- Delivered From is optional. If left blank, the backend uses the center list only.
+- Subscriptions must be valid as of the selected Subscription End Date.
+
+### OS Labels
+
+Creates overseas subscriber address labels.
+
+Inputs:
+
+- Delivered From, optional
+- Subscription End Date
+- Center List
+- Label Text, default `MJ26`
+
+Main output:
+
+- A4 portrait label sheet.
+- ST-12 format.
+- 12 labels per page.
+- 2 columns x 6 rows.
+- Physical label slot: `100 mm x 44.15 mm`.
+- Printed label box: `97 mm x 42 mm`, centered in the slot to avoid overflow.
+- Center name.
+- Subscription number.
+- Label text.
+- Language.
+- Subscriber name.
+- Address.
+- City and pincode.
+- State and country.
+- Subscription end date.
+- Phone/mobile numbers.
+- `AbbL` watermark.
+
+Rules:
+
+- Centers are filtered by exact center names from the Center List.
+- Delivered From is optional.
+- Subscriptions must be valid as of the selected Subscription End Date.
+- The report is read-only and does not modify database data.
+
 ## Backend Functions
 
 ### Health
@@ -396,6 +496,8 @@ GET /reports/center-labels/pdf
 GET /reports/hand-delivery/pdf
 GET /reports/courier-summary/pdf
 GET /reports/post/pdf
+GET /reports/os-summary/pdf
+GET /reports/os-labels/pdf
 ```
 
 ## Data Safety
@@ -426,6 +528,7 @@ Excel import does not write to the database until commit is clicked.
 - There is no login/user permission system yet.
 - Center-to-subscription relationship is logical, not enforced by a database foreign key.
 - Report generation may take a few seconds for large Delivered From values.
+- OS Labels can take longer for large overseas center lists. Keep an index on `dbo.Subscription_New (Center, Sub_ExpDate)` for better performance.
 - Excel import focuses on row reading and renewal comparison, not the older removed validation workflow.
 
 ## Common Enhancement Ideas

@@ -279,6 +279,25 @@ Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:8000/reports/center-li
 
 Expected response content type: `application/pdf`.
 
+For OS Labels, test with the default overseas center list only after confirming `/health` is connected. OS Labels uses ST-12 labels and may generate hundreds of labels:
+
+```text
+Endpoint: /reports/os-labels/pdf
+Sheet: A4 portrait
+Layout: 12 labels per page, 2 columns x 6 rows
+ST-12 slot: 100 mm x 44.15 mm
+Printed box: 97 mm x 42 mm
+```
+
+OS Labels depends heavily on `dbo.Subscription_New` lookup speed. If it times out, confirm the database has an index similar to:
+
+```sql
+CREATE INDEX IX_Subscription_New_Center_SubExpDate
+ON dbo.Subscription_New (Center, Sub_ExpDate);
+```
+
+Do not create this index unless the user explicitly asks or confirms it is acceptable.
+
 ### Generated Cache Files
 
 Ignore generated files:
