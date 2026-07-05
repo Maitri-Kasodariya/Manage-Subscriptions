@@ -27,6 +27,7 @@ import {
   handDeliveryReportPdfUrl,
   osLabelsReportPdfUrl,
   osSummaryReportPdfUrl,
+  postLabelsReportPdfUrl,
   postReportPdfUrl,
 } from '../services/api';
 
@@ -36,6 +37,7 @@ type ReportType =
   | 'hand-delivery'
   | 'courier-summary'
   | 'post'
+  | 'post-label'
   | 'os-summary'
   | 'os-labels';
 type FilterCondition = 'AND' | 'OR';
@@ -111,7 +113,7 @@ export default function ReportGeneration() {
     () =>
       (['os-summary', 'os-labels'].includes(reportType) || deliveredFrom.trim()) &&
       subscriptionEndDate &&
-      (['center-labels', 'os-labels'].includes(reportType) ? labelText.trim() : reportPeriod.trim()) &&
+      (['center-labels', 'os-labels', 'post-label'].includes(reportType) ? labelText.trim() : reportPeriod.trim()) &&
       (reportType === 'courier-summary' ? topRightText.trim() : true) &&
       (['os-summary', 'os-labels'].includes(reportType) ? centerList.trim() : true),
     [centerList, deliveredFrom, labelText, reportPeriod, reportType, subscriptionEndDate, topRightText],
@@ -168,6 +170,15 @@ export default function ReportGeneration() {
       });
     }
 
+    if (reportType === 'post-label') {
+      return postLabelsReportPdfUrl({
+        delivered_from: deliveredFrom.trim(),
+        subscription_end_date: subscriptionEndDate,
+        label_text: labelText.trim(),
+        disposition,
+      });
+    }
+
     if (reportType === 'os-summary') {
       return osSummaryReportPdfUrl({
         delivered_from: deliveredFrom.trim() || undefined,
@@ -200,8 +211,8 @@ export default function ReportGeneration() {
     const missing = [];
     if (!['os-summary', 'os-labels'].includes(reportType) && !deliveredFrom.trim()) missing.push('Delivered From');
     if (!subscriptionEndDate) missing.push('Subscription End Date');
-    if (!['center-labels', 'os-labels'].includes(reportType) && !reportPeriod.trim()) missing.push('Report Period');
-    if (['center-labels', 'os-labels'].includes(reportType) && !labelText.trim()) missing.push('Label Text');
+    if (!['center-labels', 'os-labels', 'post-label'].includes(reportType) && !reportPeriod.trim()) missing.push('Report Period');
+    if (['center-labels', 'os-labels', 'post-label'].includes(reportType) && !labelText.trim()) missing.push('Label Text');
     if (reportType === 'courier-summary' && !topRightText.trim()) missing.push('Top Right Text');
     if (['os-summary', 'os-labels'].includes(reportType) && !centerList.trim()) missing.push('Center List');
 
@@ -309,6 +320,7 @@ export default function ReportGeneration() {
                 <MenuItem value="hand-delivery">Hand Delivery</MenuItem>
                 <MenuItem value="courier-summary">Courier Summary</MenuItem>
                 <MenuItem value="post">Post</MenuItem>
+                <MenuItem value="post-label">Post Label</MenuItem>
                 <MenuItem value="os-summary">OS Summary</MenuItem>
                 <MenuItem value="os-labels">OS Labels</MenuItem>
               </Select>
@@ -330,7 +342,7 @@ export default function ReportGeneration() {
               fullWidth
             />
           </Grid>
-          {!['center-labels', 'os-labels'].includes(reportType) && (
+          {!['center-labels', 'os-labels', 'post-label'].includes(reportType) && (
             <Grid item xs={12} md={3}>
               <TextField
                 label="Report Period"
@@ -343,7 +355,7 @@ export default function ReportGeneration() {
               />
             </Grid>
           )}
-          {['center-labels', 'os-labels'].includes(reportType) && (
+          {['center-labels', 'os-labels', 'post-label'].includes(reportType) && (
             <Grid item xs={12} md={3}>
               <TextField
                 label="Label Text"

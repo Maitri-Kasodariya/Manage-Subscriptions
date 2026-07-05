@@ -271,6 +271,21 @@ export function postReportPdfUrl(params: {
   return `${api.defaults.baseURL}/reports/post/pdf?${query.toString()}`;
 }
 
+export function postLabelsReportPdfUrl(params: {
+  delivered_from: string;
+  subscription_end_date: string;
+  label_text: string;
+  disposition?: 'inline' | 'attachment';
+}) {
+  const query = new URLSearchParams();
+  query.set('delivered_from', params.delivered_from);
+  query.set('subscription_end_date', params.subscription_end_date);
+  query.set('label_text', params.label_text);
+  query.set('disposition', params.disposition ?? 'inline');
+
+  return `${api.defaults.baseURL}/reports/post-labels/pdf?${query.toString()}`;
+}
+
 export function osSummaryReportPdfUrl(params: {
   delivered_from?: string;
   report_period: string;

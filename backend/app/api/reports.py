@@ -59,6 +59,21 @@ OS_LABEL_GAP_X = 4 * mm
 OS_LABEL_GAP_Y = 2 * mm
 OS_LABEL_MARGIN_X = (LABEL_PAGE_WIDTH - (OS_LABEL_COLUMNS * OS_LABEL_SLOT_WIDTH) - OS_LABEL_GAP_X) / 2
 OS_LABEL_MARGIN_Y = (LABEL_PAGE_HEIGHT - (OS_LABEL_ROWS * OS_LABEL_SLOT_HEIGHT) - (OS_LABEL_GAP_Y * (OS_LABEL_ROWS - 1))) / 2
+POST_LABEL_COLUMNS = 2
+POST_LABEL_ROWS = 6
+POST_LABELS_PER_PAGE = POST_LABEL_COLUMNS * POST_LABEL_ROWS
+POST_LABEL_SLOT_WIDTH = 100 * mm
+POST_LABEL_SLOT_HEIGHT = 44.15 * mm
+POST_LABEL_WIDTH = 97 * mm
+POST_LABEL_HEIGHT = 42 * mm
+POST_LABEL_GAP_X = 4 * mm
+POST_LABEL_GAP_Y = 2 * mm
+POST_LABEL_MARGIN_X = (LABEL_PAGE_WIDTH - (POST_LABEL_COLUMNS * POST_LABEL_SLOT_WIDTH) - POST_LABEL_GAP_X) / 2
+POST_LABEL_MARGIN_Y = (
+    LABEL_PAGE_HEIGHT
+    - (POST_LABEL_ROWS * POST_LABEL_SLOT_HEIGHT)
+    - (POST_LABEL_GAP_Y * (POST_LABEL_ROWS - 1))
+) / 2
 
 
 def clean_text(value: Any) -> str:
@@ -527,6 +542,50 @@ def load_subscriptions_for_centers(
     return sorted(filtered_rows, key=subscription_sort_key)
 
 
+def load_post_label_subscriptions(
+    db: Session,
+    delivered_from: str,
+    cutoff_date: date,
+) -> list[dict[str, Any]]:
+    rows = db.execute(
+        text(
+            """
+            SELECT
+                s.[Subscription_No],
+                s.[Language],
+                s.[Title],
+                s.[FName],
+                s.[MName],
+                s.[LName],
+                s.[Sub_ExpDate],
+                s.[Address],
+                s.[City],
+                s.[State],
+                s.[Country],
+                s.[Pin],
+                s.[PhoneNo],
+                s.[MobileNo],
+                s.[AbbL],
+                s.[Center]
+            FROM [dbo].[Subscription_New] s
+            INNER JOIN [dbo].[CenterMaster] c
+                ON LTRIM(RTRIM(COALESCE(s.[Center], ''))) = LTRIM(RTRIM(COALESCE(c.[Center], '')))
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
+              AND UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = 'POST'
+            """
+        ),
+        {"delivered_from": delivered_from.strip()},
+    ).mappings().all()
+    filtered_rows = []
+    for row in rows:
+        row_dict = dict(row)
+        expiry_date = parse_date_value(row_dict.get("Sub_ExpDate"))
+        if expiry_date is None or expiry_date < cutoff_date:
+            continue
+        filtered_rows.append(row_dict)
+    return sorted(filtered_rows, key=subscription_sort_key)
+
+
 def group_subscriptions_by_center(
     centers: list[dict[str, Any]],
     subscriptions: list[dict[str, Any]],
@@ -852,6 +911,70 @@ def draw_subscription_label(
 
 
 def draw_os_subscription_label(
+    pdf: canvas.Canvas,
+    row: dict[str, Any],
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    label_text: str,
+) -> None:
+    top_center_line = y + height - 15
+    top_subscription_line = y + height - 30
+    bottom_state_line = y + 34
+    bottom_phone_line = y + 17
+
+    pdf.setLineWidth(0.35)
+    pdf.setDash(1, 3)
+    pdf.setStrokeColor(colors.black)
+    pdf.rect(x, y, width, height)
+    pdf.line(x, top_center_line, x + width, top_center_line)
+    pdf.line(x, top_subscription_line, x + width, top_subscription_line)
+    pdf.line(x, bottom_state_line, x + width, bottom_state_line)
+    pdf.line(x, bottom_phone_line, x + width, bottom_phone_line)
+    pdf.setDash()
+
+    watermark = clean_text(row.get("AbbL"))
+    if watermark:
+        pdf.saveState()
+        pdf.setFillColor(colors.Color(0, 0, 0, alpha=0.35))
+        pdf.setFont("Times-BoldItalic", 46)
+        pdf.drawCentredString(x + width / 2, y + height / 2 - 24, watermark)
+        pdf.restoreState()
+
+    center = clean_text(row.get("Center"))
+    subscription_no = clean_text(row.get("Subscription_No"))
+    language = clean_text(row.get("Language"))
+    expiry_date = parse_date_value(row.get("Sub_ExpDate"))
+    phone_no, mobile_no = contact_values(row)
+    address = clean_text(row.get("Address"))
+    city = clean_text(row.get("City"))
+    pin = clean_text(row.get("Pin"))
+    city_pin = f"{city} - {pin}".strip(" -")
+    state_nation = label_state_nation_text(row)
+
+    draw_label_text(pdf, x + 5, y + height - 10, "Center:-", size=6)
+    draw_label_text(pdf, x + 43, y + height - 10, center, size=6, bold=True)
+    draw_label_text(pdf, x + 6, y + height - 24, f"Sub# :- {subscription_no}", size=6)
+    draw_label_text(pdf, x + width / 2 - 16, y + height - 24, label_text, size=8, bold=True)
+    draw_label_text(pdf, x + width - 88, y + height - 24, f"Lang :- {language}", size=6)
+
+    current_y = y + height - 42
+    draw_label_wrapped_text(pdf, x + 7, current_y, subscriber_name(row), width - 14, size=6, bold=True, max_lines=1)
+    current_y -= 14
+    draw_label_wrapped_text(pdf, x + 7, current_y, address, width - 14, size=6, bold=True, max_lines=2, line_gap=8)
+    current_y -= 16
+    if city_pin:
+        draw_label_wrapped_text(pdf, x + 7, current_y, city_pin, width - 14, size=6, bold=True, max_lines=1)
+
+    draw_label_text(pdf, x + 7, y + 38, state_nation, size=6, bold=True)
+    draw_label_text(pdf, x + 7, y + 23, f"End :- {format_report_date(expiry_date)}", size=6)
+    draw_label_text(pdf, x + width - 88, y + 23, "SUBSCRIPTION VALID", size=6)
+    draw_label_text(pdf, x + 7, y + 6, f"Tel :- {phone_no}", size=6)
+    draw_label_text(pdf, x + width / 2 + 4, y + 6, f"Tel :- {mobile_no}", size=6)
+
+
+def draw_post_subscription_label(
     pdf: canvas.Canvas,
     row: dict[str, Any],
     x: float,
@@ -1765,6 +1888,51 @@ def build_post_summary_pdf(
     return buffer.getvalue()
 
 
+def build_post_labels_pdf(
+    db: Session,
+    delivered_from: str,
+    subscription_end_date: date,
+    label_text: str,
+) -> bytes:
+    subscriptions = load_post_label_subscriptions(db, delivered_from, subscription_end_date)
+    if not subscriptions:
+        raise HTTPException(status_code=404, detail="No post label records found for these filters.")
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=LABEL_PAGE_SIZE)
+
+    for index, row in enumerate(subscriptions):
+        slot = index % POST_LABELS_PER_PAGE
+        if index > 0 and slot == 0:
+            pdf.showPage()
+        column = slot % POST_LABEL_COLUMNS
+        row_index = slot // POST_LABEL_COLUMNS
+        slot_x = (
+            POST_LABEL_MARGIN_X
+            + column * (POST_LABEL_SLOT_WIDTH + POST_LABEL_GAP_X)
+            + ((POST_LABEL_SLOT_WIDTH - POST_LABEL_WIDTH) / 2)
+        )
+        slot_y = (
+            LABEL_PAGE_HEIGHT
+            - POST_LABEL_MARGIN_Y
+            - POST_LABEL_SLOT_HEIGHT
+            - row_index * (POST_LABEL_SLOT_HEIGHT + POST_LABEL_GAP_Y)
+            + ((POST_LABEL_SLOT_HEIGHT - POST_LABEL_HEIGHT) / 2)
+        )
+        draw_post_subscription_label(
+            pdf,
+            row,
+            slot_x,
+            slot_y,
+            POST_LABEL_WIDTH,
+            POST_LABEL_HEIGHT,
+            label_text,
+        )
+
+    pdf.save()
+    return buffer.getvalue()
+
+
 def build_os_summary_pdf(
     db: Session,
     delivered_from: str | None,
@@ -1917,6 +2085,39 @@ def post_report_pdf(
         raise HTTPException(status_code=500, detail=f"Unable to generate post report: {exc}") from exc
 
     filename = f"{filename_slug(delivered_from)}-post-{filename_slug(report_period)}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{quote(filename)}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/post-labels/pdf")
+def post_labels_report_pdf(
+    delivered_from: str = Query(..., min_length=1),
+    subscription_end_date: date = Query(...),
+    label_text: str = Query(default="MJ26", min_length=1),
+    disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
+    db: Session = Depends(get_db),
+) -> Response:
+    try:
+        pdf_bytes = build_post_labels_pdf(
+            db=db,
+            delivered_from=delivered_from.strip(),
+            subscription_end_date=subscription_end_date,
+            label_text=label_text.strip(),
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=500, detail=f"Database error while generating post labels: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate post labels: {exc}") from exc
+
+    filename = f"{filename_slug(delivered_from)}-post-labels-{filename_slug(label_text)}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
