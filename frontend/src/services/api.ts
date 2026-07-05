@@ -3,6 +3,7 @@ import type {
   Center,
   CenterCreate,
   ExcelImportRowsResponse,
+  ExcelSegregationResponse,
   ImportCommitResponse,
   ImportCommitRow,
   HealthResponse,
@@ -152,6 +153,18 @@ export async function uploadImportRows(file: File) {
   formData.append('file', file);
 
   const response = await api.post<ExcelImportRowsResponse>('/imports/read', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return response.data;
+}
+
+export async function segregateNewRenewalExcel(files: File[]) {
+  const formData = new FormData();
+  files.forEach((file) => formData.append('files', file));
+
+  const response = await api.post<ExcelSegregationResponse>('/excel-management/new-renewal-segregation', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },

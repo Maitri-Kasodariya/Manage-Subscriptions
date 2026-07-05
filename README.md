@@ -198,6 +198,7 @@ Frontend pages:
 - Subscriptions
 - Subscription Import
 - Renewal Import
+- Excel Management
 - Report Generation
 
 Backend API groups:
@@ -216,6 +217,7 @@ Backend API groups:
 - `POST /imports/read`
 - `POST /imports/commit`
 - `GET /imports/subscriptions/{subscription_no}/exists`
+- `POST /excel-management/new-renewal-segregation`
 - `GET /reports/center-listing/pdf`
 - `GET /reports/center-labels/pdf`
 - `GET /reports/hand-delivery/pdf`
@@ -249,6 +251,17 @@ The Subscription Import page can:
 6. Commit valid rows as new subscriptions.
 
 The scan step does not write to the database. Database inserts happen only when the user clicks `Commit Valid Rows`.
+
+## Excel Management
+
+The Excel Management page can:
+
+1. Upload one or more Excel files.
+2. Split rows by `Subscription_Type` into New and Renewal groups.
+3. Preview each group in the app.
+4. Download separate New and Renewal Excel files using the project templates.
+
+This workflow is read-only. It does not write to the database.
 
 ## Report Generation
 

@@ -19,6 +19,41 @@ export type ExcelImportRowsResponse = {
   total_rows: number;
 };
 
+export type ExcelDownloadPayload = {
+  filename: string;
+  content_type: string;
+  base64: string;
+};
+
+export type ExcelSegregationResponse = {
+  summary: {
+    files: number;
+    total_rows: number;
+    new_rows: number;
+    renewal_rows: number;
+    skipped_rows: number;
+  };
+  source_files: {
+    filename: string;
+    total_rows: number;
+    new_rows: number;
+    renewal_rows: number;
+  }[];
+  new: {
+    columns: string[];
+    rows: ExcelPreviewRow[];
+    total_rows: number;
+    download: ExcelDownloadPayload;
+  };
+  renewal: {
+    columns: string[];
+    rows: ExcelPreviewRow[];
+    total_rows: number;
+    download: ExcelDownloadPayload;
+  };
+  skipped_rows: ExcelPreviewRow[];
+};
+
 export type ImportCommitRow = {
   row_number: number;
   status: 'New' | 'Renewal';

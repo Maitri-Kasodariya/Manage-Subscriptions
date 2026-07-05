@@ -58,6 +58,7 @@ Router registration:
 
 ```python
 app.include_router(centers_router)
+app.include_router(excel_management_router)
 app.include_router(imports_router)
 app.include_router(reports_router)
 app.include_router(subscriptions_router)
@@ -321,6 +322,24 @@ Enhancement points:
 - Add stricter commit validation in `clean_commit_data`, `insert_subscription`, or `update_subscription`.
 - Add dry-run mode before writes.
 - Add error report output.
+
+### Excel Management API
+
+File: `backend/app/api/excel_management.py`
+
+Routes:
+
+- `POST /excel-management/new-renewal-segregation`
+
+Responsibilities:
+
+- Read one or more uploaded Excel files.
+- Detect the subscription type column.
+- Split rows into New and Renewal groups.
+- Map uploaded rows into the New and Renewal Excel templates.
+- Return preview rows and generated `.xlsx` download payloads.
+
+This API is read-only and does not touch SQL Server.
 
 ### Reports API
 
@@ -843,6 +862,7 @@ Subscription model             backend/app/models/subscription.py
 Center API                     backend/app/api/centers.py
 Subscription API               backend/app/api/subscriptions.py
 Excel import/commit API        backend/app/api/imports.py
+Excel management API           backend/app/api/excel_management.py
 PDF report API                 backend/app/api/reports.py
 
 Frontend startup               frontend/src/main.tsx
@@ -855,5 +875,6 @@ Subscriptions page             frontend/src/pages/Subscriptions.tsx
 Create/edit page               frontend/src/pages/CreateRecord.tsx
 Renewal import page            frontend/src/pages/RenewalImport.tsx
 Subscription import page       frontend/src/pages/SubscriptionImport.tsx
+Excel management page          frontend/src/pages/ExcelManagement.tsx
 Report generation page         frontend/src/pages/ReportGeneration.tsx
 ```
