@@ -75,6 +75,25 @@ const osSummaryDefaultCenters = [
   'UK_ASHRAM_HINDI',
 ].join(', ');
 
+function filenameSlug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'report';
+}
+
+function saveBlobWithDownload(blob: Blob, filename: string) {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
+
 export default function ReportGeneration() {
   const [reportType, setReportType] = useState<ReportType>('center-listing');
   const [deliveredFrom, setDeliveredFrom] = useState('');
@@ -85,6 +104,7 @@ export default function ReportGeneration() {
   const [centerList, setCenterList] = useState(osSummaryDefaultCenters);
   const [transportFilters, setTransportFilters] = useState<SummaryFilter[]>([createSummaryFilter(1)]);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canGenerate = useMemo(
@@ -199,9 +219,31 @@ export default function ReportGeneration() {
     setPreviewUrl(`${buildUrl('inline')}&_=${Date.now()}`);
   }
 
-  function handleDownload() {
+  function downloadFilename() {
+    const subject = deliveredFrom.trim() || reportType;
+    const suffix = reportPeriod.trim() || labelText.trim() || subscriptionEndDate;
+    return `${filenameSlug(subject)}-${filenameSlug(reportType)}-${filenameSlug(suffix)}.pdf`;
+  }
+
+  async function handleDownload() {
     if (!validate()) return;
-    window.open(buildUrl('attachment'), '_blank', 'noopener,noreferrer');
+    const filename = downloadFilename();
+    setDownloading(true);
+    setError(null);
+    try {
+      const response = await fetch(`${buildUrl('attachment')}&_=${Date.now()}`);
+      if (!response.ok) {
+        const message = await response.text();
+        throw new Error(message || `Download failed with status ${response.status}`);
+      }
+
+      const blob = await response.blob();
+      saveBlobWithDownload(blob, filename);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to download PDF.');
+    } finally {
+      setDownloading(false);
+    }
   }
 
   function handleReportTypeChange(nextReportType: ReportType) {
@@ -238,8 +280,13 @@ export default function ReportGeneration() {
             <Button startIcon={<VisibilityIcon />} variant="outlined" onClick={handlePreview} disabled={!canGenerate}>
               Preview
             </Button>
-            <Button startIcon={<DownloadIcon />} variant="contained" onClick={handleDownload} disabled={!canGenerate}>
-              Download PDF
+            <Button
+              startIcon={<DownloadIcon />}
+              variant="contained"
+              onClick={handleDownload}
+              disabled={!canGenerate || downloading}
+            >
+              {downloading ? 'Downloading...' : 'Download PDF'}
             </Button>
           </Stack>
         }
