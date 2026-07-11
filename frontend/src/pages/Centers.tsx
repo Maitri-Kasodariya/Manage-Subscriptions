@@ -412,7 +412,21 @@ export default function Centers() {
       {error && <Typography color="error">{error}</Typography>}
 
       <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>
-        <Table size="small">
+        <Box sx={{ maxWidth: '100%', overflowX: 'auto' }}>
+          <Table
+            size="small"
+            sx={{
+              minWidth: '100%',
+              width: 'max-content',
+              '& th, & td': {
+                maxWidth: 280,
+                minWidth: 140,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              },
+            }}
+          >
           <TableHead>
             <TableRow>
               {selectedColumns.map((column) => (
@@ -453,7 +467,8 @@ export default function Centers() {
               </TableRow>
             )}
           </TableBody>
-        </Table>
+          </Table>
+        </Box>
       </Paper>
 
       <Dialog open={settingsOpen} onClose={() => setSettingsOpen(false)} fullWidth maxWidth="xs">
