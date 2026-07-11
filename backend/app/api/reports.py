@@ -39,6 +39,7 @@ MAX_ROWS_PER_PAGE = 14
 DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
 HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJRATI", "MARATHI"]
+OS_TRANSPORT_FILTER = "MRS. SEEMA"
 HAND_DELIVERY_ROWS_PER_PAGE = 14
 COURIER_SUMMARY_ROWS_PER_PAGE = 15
 POST_SUMMARY_ROWS_PER_PAGE = 15
@@ -271,23 +272,6 @@ def parse_transport_filters(filters: str | None) -> list[dict[str, str]]:
     return parsed_filters
 
 
-def parse_center_filter_list(center_list: str) -> list[str]:
-    values = [value.strip() for value in re.split(r"[\n,]+", center_list) if value.strip()]
-    seen: set[str] = set()
-    centers: list[str] = []
-    for value in values:
-        key = value.upper()
-        if key in seen:
-            continue
-        seen.add(key)
-        centers.append(value)
-
-    if not centers:
-        raise HTTPException(status_code=422, detail="Center list must include at least one center")
-
-    return centers
-
-
 def build_transport_where_clause(filters: list[dict[str, str]], params: dict[str, Any]) -> str:
     expression = ""
     for index, filter_item in enumerate(filters):
@@ -352,14 +336,9 @@ def load_os_summary_rows(
     db: Session,
     delivered_from: str | None,
     cutoff_date: date,
-    centers: list[str],
+    transport: str,
 ) -> list[dict[str, Any]]:
-    params: dict[str, Any] = {}
-    center_placeholders: list[str] = []
-    for index, center in enumerate(centers):
-        param_name = f"center_{index}"
-        params[param_name] = center
-        center_placeholders.append(f":{param_name}")
+    params: dict[str, Any] = {"transport": transport.strip()}
 
     delivered_from_clause = ""
     if delivered_from and delivered_from.strip():
@@ -375,8 +354,9 @@ def load_os_summary_rows(
                 c.[DeliveredFrom],
                 c.[Transport]
             FROM [dbo].[CenterMaster] c
-            WHERE c.[Center] IN ({", ".join(center_placeholders)})
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = UPPER(:transport)
               {delivered_from_clause}
+            ORDER BY c.[Center]
             """
         ),
         params,
@@ -411,8 +391,6 @@ def load_os_summary_rows(
     ).mappings().all()
     count_map = {clean_text(row.get("Center")).upper(): dict(row) for row in subscription_rows}
 
-    order_map = {center.upper(): index for index, center in enumerate(centers)}
-
     rows: list[dict[str, Any]] = []
     for center in center_records:
         center_name = clean_text(center.get("Center"))
@@ -427,21 +405,16 @@ def load_os_summary_rows(
             }
         )
 
-    return sorted(rows, key=lambda row: (order_map.get(clean_text(row.get("Center")).upper(), len(order_map)), clean_text(row.get("Center"))))
+    return sorted(rows, key=lambda row: clean_text(row.get("Center")))
 
 
 def load_os_label_subscriptions(
     db: Session,
     delivered_from: str | None,
     cutoff_date: date,
-    centers: list[str],
+    transport: str,
 ) -> list[dict[str, Any]]:
-    center_params: dict[str, Any] = {}
-    center_placeholders: list[str] = []
-    for index, center in enumerate(centers):
-        param_name = f"center_{index}"
-        center_params[param_name] = center
-        center_placeholders.append(f":{param_name}")
+    center_params: dict[str, Any] = {"transport": transport.strip()}
 
     delivered_from_clause = ""
     if delivered_from and delivered_from.strip():
@@ -453,8 +426,9 @@ def load_os_label_subscriptions(
             f"""
             SELECT c.[Center]
             FROM [dbo].[CenterMaster] c
-            WHERE c.[Center] IN ({", ".join(center_placeholders)})
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = UPPER(:transport)
               {delivered_from_clause}
+            ORDER BY c.[Center]
             """
         ),
         center_params,
@@ -1938,10 +1912,10 @@ def build_os_summary_pdf(
     delivered_from: str | None,
     report_period: str,
     subscription_end_date: date,
-    center_list: list[str],
+    transport: str,
     generated_date: date,
 ) -> bytes:
-    summary_rows = load_os_summary_rows(db, delivered_from, subscription_end_date, center_list)
+    summary_rows = load_os_summary_rows(db, delivered_from, subscription_end_date, transport)
     report_rows: list[dict[str, Any]] = []
     totals = {language: 0 for language in HAND_DELIVERY_LANGUAGES}
     totals["TOTAL"] = 0
@@ -1983,10 +1957,10 @@ def build_os_labels_pdf(
     db: Session,
     delivered_from: str | None,
     subscription_end_date: date,
-    center_list: list[str],
+    transport: str,
     label_text: str,
 ) -> bytes:
-    subscriptions = load_os_label_subscriptions(db, delivered_from, subscription_end_date, center_list)
+    subscriptions = load_os_label_subscriptions(db, delivered_from, subscription_end_date, transport)
     if not subscriptions:
         raise HTTPException(status_code=404, detail="No OS label records found for these filters.")
 
@@ -2133,7 +2107,6 @@ def os_summary_report_pdf(
     delivered_from: str | None = Query(default=None),
     report_period: str = Query(..., min_length=1),
     subscription_end_date: date = Query(...),
-    center_list: str = Query(..., min_length=1),
     generated_date: date | None = Query(default=None),
     disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
     db: Session = Depends(get_db),
@@ -2144,7 +2117,7 @@ def os_summary_report_pdf(
             delivered_from=delivered_from.strip() if delivered_from and delivered_from.strip() else None,
             report_period=report_period.strip(),
             subscription_end_date=subscription_end_date,
-            center_list=parse_center_filter_list(center_list),
+            transport=OS_TRANSPORT_FILTER,
             generated_date=generated_date or date.today(),
         )
     except HTTPException:
@@ -2170,7 +2143,6 @@ def os_summary_report_pdf(
 def os_labels_report_pdf(
     delivered_from: str | None = Query(default=None),
     subscription_end_date: date = Query(...),
-    center_list: str = Query(..., min_length=1),
     label_text: str = Query(..., min_length=1),
     disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
     db: Session = Depends(get_db),
@@ -2180,7 +2152,7 @@ def os_labels_report_pdf(
             db=db,
             delivered_from=delivered_from.strip() if delivered_from and delivered_from.strip() else None,
             subscription_end_date=subscription_end_date,
-            center_list=parse_center_filter_list(center_list),
+            transport=OS_TRANSPORT_FILTER,
             label_text=label_text.strip(),
         )
     except HTTPException:

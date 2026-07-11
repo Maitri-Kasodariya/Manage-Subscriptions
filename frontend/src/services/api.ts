@@ -290,7 +290,6 @@ export function osSummaryReportPdfUrl(params: {
   delivered_from?: string;
   report_period: string;
   subscription_end_date: string;
-  center_list: string;
   generated_date?: string;
   disposition?: 'inline' | 'attachment';
 }) {
@@ -298,7 +297,6 @@ export function osSummaryReportPdfUrl(params: {
   if (params.delivered_from?.trim()) query.set('delivered_from', params.delivered_from.trim());
   query.set('report_period', params.report_period);
   query.set('subscription_end_date', params.subscription_end_date);
-  query.set('center_list', params.center_list);
   query.set('disposition', params.disposition ?? 'inline');
   if (params.generated_date) query.set('generated_date', params.generated_date);
 
@@ -308,14 +306,12 @@ export function osSummaryReportPdfUrl(params: {
 export function osLabelsReportPdfUrl(params: {
   delivered_from?: string;
   subscription_end_date: string;
-  center_list: string;
   label_text: string;
   disposition?: 'inline' | 'attachment';
 }) {
   const query = new URLSearchParams();
   if (params.delivered_from?.trim()) query.set('delivered_from', params.delivered_from.trim());
   query.set('subscription_end_date', params.subscription_end_date);
-  query.set('center_list', params.center_list);
   query.set('label_text', params.label_text);
   query.set('disposition', params.disposition ?? 'inline');
 
