@@ -174,17 +174,25 @@ def chunks(rows: list[dict[str, Any]], size: int) -> list[list[dict[str, Any]]]:
     return [rows[index : index + size] for index in range(0, len(rows), size)]
 
 
-def load_centers(db: Session, delivered_from: str) -> list[dict[str, Any]]:
+def load_centers(
+    db: Session,
+    delivered_from: str,
+    transport_filters: list[dict[str, str]] | None = None,
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"delivered_from": delivered_from.strip()}
+    transport_where_clause = build_transport_where_clause(transport_filters or [], params)
+    transport_sql = f" AND ({transport_where_clause})" if transport_where_clause else ""
     rows = db.execute(
         text(
-            """
-            SELECT [Center], [DeliveredAt], [DeliveredFrom], [Transport]
-            FROM [dbo].[CenterMaster]
-            WHERE UPPER(LTRIM(RTRIM(COALESCE([DeliveredFrom], '')))) = UPPER(:delivered_from)
-            ORDER BY [Center]
+            f"""
+            SELECT c.[Center], c.[DeliveredAt], c.[DeliveredFrom], c.[Transport]
+            FROM [dbo].[CenterMaster] c
+            WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
+              {transport_sql}
+            ORDER BY c.[Center]
             """
         ),
-        {"delivered_from": delivered_from.strip()},
+        params,
     ).mappings().all()
     return [dict(row) for row in rows]
 
@@ -317,11 +325,11 @@ def load_courier_summary_rows(
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'ENGLISH' THEN 1 ELSE 0 END) AS ENGLISH,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJRATI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
-            FROM [dbo].[CenterMaster] c
-            INNER JOIN [dbo].[Subscription_New] s
-                ON UPPER(LTRIM(RTRIM(COALESCE(s.[Center], '')))) = UPPER(LTRIM(RTRIM(COALESCE(c.[Center], ''))))
+            FROM [dbo].[CenterMaster] c WITH (NOLOCK)
+            INNER JOIN [dbo].[Subscription_New] s WITH (NOLOCK)
+                ON s.[Center] = c.[Center]
+               AND s.[Sub_ExpDate] >= :cutoff_date
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
-              AND s.[Sub_ExpDate] >= :cutoff_date
               {transport_sql}
             GROUP BY c.[Center], c.[DeliveredAt], c.[DeliveredFrom], c.[Transport]
             ORDER BY c.[Center]
@@ -477,10 +485,14 @@ def load_subscriptions_for_centers(
     db: Session,
     delivered_from: str,
     cutoff_date: date,
+    transport_filters: list[dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {"delivered_from": delivered_from.strip()}
+    transport_where_clause = build_transport_where_clause(transport_filters or [], params)
+    transport_sql = f" AND ({transport_where_clause})" if transport_where_clause else ""
     rows = db.execute(
         text(
-            """
+            f"""
             SELECT
                 s.[Subscription_No],
                 s.[Language],
@@ -502,9 +514,10 @@ def load_subscriptions_for_centers(
             INNER JOIN [dbo].[CenterMaster] c
                 ON LTRIM(RTRIM(COALESCE(s.[Center], ''))) = LTRIM(RTRIM(COALESCE(c.[Center], '')))
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
+              {transport_sql}
             """
         ),
-        {"delivered_from": delivered_from.strip()},
+        params,
     ).mappings().all()
     filtered_rows = []
     for row in rows:
@@ -1612,12 +1625,13 @@ def build_center_labels_pdf(
     delivered_from: str,
     subscription_end_date: date,
     label_text: str,
+    transport_filters: list[dict[str, str]] | None = None,
 ) -> bytes:
-    centers = load_centers(db, delivered_from)
+    centers = load_centers(db, delivered_from, transport_filters)
     if not centers:
         raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom {delivered_from}")
 
-    subscriptions = load_subscriptions_for_centers(db, delivered_from, subscription_end_date)
+    subscriptions = load_subscriptions_for_centers(db, delivered_from, subscription_end_date, transport_filters)
     if not subscriptions:
         raise HTTPException(status_code=404, detail="No valid subscription records found for these filters.")
 
@@ -2253,6 +2267,7 @@ def center_labels_report_pdf(
     delivered_from: str = Query(..., min_length=1),
     subscription_end_date: date = Query(...),
     label_text: str = Query(default="MJ26", min_length=1),
+    transport_filters: str | None = Query(default=None),
     disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -2262,6 +2277,7 @@ def center_labels_report_pdf(
             delivered_from=delivered_from.strip(),
             subscription_end_date=subscription_end_date,
             label_text=label_text.strip(),
+            transport_filters=parse_transport_filters(transport_filters),
         )
     except HTTPException:
         raise

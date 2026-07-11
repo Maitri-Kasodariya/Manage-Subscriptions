@@ -113,6 +113,7 @@ export default function ReportGeneration() {
         delivered_from: deliveredFrom.trim(),
         subscription_end_date: subscriptionEndDate,
         label_text: labelText.trim(),
+        transport_filters: activeTransportFilters.length > 0 ? JSON.stringify(activeTransportFilters) : undefined,
         disposition,
       });
     }
@@ -286,13 +287,13 @@ export default function ReportGeneration() {
                 onChange={(event) => handleReportTypeChange(event.target.value as ReportType)}
               >
                 <MenuItem value="center-listing">Center Listing Report</MenuItem>
-                <MenuItem value="center-labels">Center Labels</MenuItem>
+                <MenuItem value="center-labels">Center Label 18</MenuItem>
                 <MenuItem value="hand-delivery">Hand Delivery</MenuItem>
                 <MenuItem value="courier-summary">Courier Summary</MenuItem>
                 <MenuItem value="post">Post</MenuItem>
-                <MenuItem value="post-label">Post Label</MenuItem>
+                <MenuItem value="post-label">Post Label 12</MenuItem>
                 <MenuItem value="os-summary">OS Summary</MenuItem>
-                <MenuItem value="os-labels">OS Labels</MenuItem>
+                <MenuItem value="os-labels">OS Label 12</MenuItem>
               </Select>
             </FormControl>
           </Grid>
@@ -374,7 +375,7 @@ export default function ReportGeneration() {
               fullWidth
             />
           </Grid>
-          {reportType === 'courier-summary' && (
+          {['center-labels', 'courier-summary'].includes(reportType) && (
             <Grid item xs={12}>
               <Stack spacing={1}>
                 <Typography variant="subtitle2">Transport Filters</Typography>
