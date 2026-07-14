@@ -1,1 +1,0 @@
-{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/vite-env.d.ts","./src/components/pageheader.tsx","./src/layouts/applayout.tsx","./src/pages/centers.tsx","./src/pages/dashboard.tsx","./src/pages/importexcel.tsx","./src/pages/reviewerrors.tsx","./src/pages/subscriptions.tsx","./src/services/api.ts","./src/types/api.ts"],"version":"5.9.3"}
