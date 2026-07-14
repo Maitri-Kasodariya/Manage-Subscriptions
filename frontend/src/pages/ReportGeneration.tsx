@@ -83,6 +83,7 @@ export default function ReportGeneration() {
   const [topRightText, setTopRightText] = useState('');
   const [transportFilters, setTransportFilters] = useState<SummaryFilter[]>([createSummaryFilter(1)]);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -200,8 +201,15 @@ export default function ReportGeneration() {
   }
 
   function handlePreview() {
+    setPreviewUrl('');
+    setPreviewLoading(false);
     if (!validate()) return;
-    setPreviewUrl(`${buildUrl('inline')}&_=${Date.now()}`);
+
+    const nextPreviewUrl = `${buildUrl('inline')}&_=${Date.now()}`;
+    setPreviewLoading(true);
+    window.setTimeout(() => {
+      setPreviewUrl(nextPreviewUrl);
+    }, 0);
   }
 
   function downloadFilename() {
@@ -446,11 +454,16 @@ export default function ReportGeneration() {
             <Typography variant="subtitle1">Preview</Typography>
           </Stack>
         </Box>
-        {previewUrl ? (
+        {previewLoading && !previewUrl ? (
+          <Box sx={{ p: 3 }}>
+            <Typography color="text.secondary">Generating preview...</Typography>
+          </Box>
+        ) : previewUrl ? (
           <Box
             component="iframe"
             title="Center Listing Report Preview"
             src={previewUrl}
+            onLoad={() => setPreviewLoading(false)}
             sx={{ width: '100%', height: '72vh', border: 0, bgcolor: '#fff' }}
           />
         ) : (

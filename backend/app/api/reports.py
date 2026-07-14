@@ -433,7 +433,7 @@ def load_os_label_subscriptions(
         text(
             f"""
             SELECT c.[Center]
-            FROM [dbo].[CenterMaster] c
+            FROM [dbo].[CenterMaster] c WITH (NOLOCK)
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = UPPER(:transport)
               {delivered_from_clause}
             ORDER BY c.[Center]
@@ -445,32 +445,41 @@ def load_os_label_subscriptions(
     if not center_records:
         return []
 
-    rows = []
-    subscription_sql = text(
-        """
-        SELECT
-            s.[Subscription_No],
-            s.[Language],
-            s.[Title],
-            s.[FName],
-            s.[MName],
-            s.[LName],
-            s.[Sub_ExpDate],
-            s.[Address],
-            s.[City],
-            s.[State],
-            s.[Country],
-            s.[Pin],
-            s.[PhoneNo],
-            s.[MobileNo],
-            s.[AbbL],
-            s.[Center]
-        FROM [dbo].[Subscription_New] s WITH (NOLOCK)
-        WHERE s.[Center] = :center
-        """
-    )
-    for center in center_records:
-        rows.extend(db.execute(subscription_sql, {"center": center}).mappings().all())
+    subscription_params: dict[str, Any] = {"cutoff_date": cutoff_date}
+    subscription_placeholders: list[str] = []
+    for index, center in enumerate(center_records):
+        param_name = f"subscription_center_{index}"
+        subscription_params[param_name] = center
+        subscription_placeholders.append(f":{param_name}")
+
+    rows = db.execute(
+        text(
+            f"""
+            SELECT
+                s.[Subscription_No],
+                s.[Language],
+                s.[Title],
+                s.[FName],
+                s.[MName],
+                s.[LName],
+                s.[Sub_ExpDate],
+                s.[Address],
+                s.[City],
+                s.[State],
+                s.[Country],
+                s.[Pin],
+                s.[PhoneNo],
+                s.[MobileNo],
+                s.[AbbL],
+                s.[Center]
+            FROM [dbo].[Subscription_New] s WITH (NOLOCK)
+            WHERE s.[Center] IN ({", ".join(subscription_placeholders)})
+              AND s.[Sub_ExpDate] >= :cutoff_date
+            """
+        ),
+        subscription_params,
+    ).mappings().all()
+
     filtered_rows = []
     for row in rows:
         row_dict = dict(row)
@@ -487,7 +496,7 @@ def load_subscriptions_for_centers(
     cutoff_date: date,
     transport_filters: list[dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
-    params: dict[str, Any] = {"delivered_from": delivered_from.strip()}
+    params: dict[str, Any] = {"delivered_from": delivered_from.strip(), "cutoff_date": cutoff_date}
     transport_where_clause = build_transport_where_clause(transport_filters or [], params)
     transport_sql = f" AND ({transport_where_clause})" if transport_where_clause else ""
     rows = db.execute(
@@ -510,9 +519,10 @@ def load_subscriptions_for_centers(
                 s.[MobileNo],
                 s.[AbbL],
                 s.[Center]
-            FROM [dbo].[Subscription_New] s
-            INNER JOIN [dbo].[CenterMaster] c
-                ON LTRIM(RTRIM(COALESCE(s.[Center], ''))) = LTRIM(RTRIM(COALESCE(c.[Center], '')))
+            FROM [dbo].[Subscription_New] s WITH (NOLOCK)
+            INNER JOIN [dbo].[CenterMaster] c WITH (NOLOCK)
+                ON s.[Center] = c.[Center]
+               AND s.[Sub_ExpDate] >= :cutoff_date
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
               {transport_sql}
             """
@@ -526,7 +536,7 @@ def load_subscriptions_for_centers(
         if expiry_date is None or expiry_date < cutoff_date:
             continue
         filtered_rows.append(row_dict)
-    return sorted(filtered_rows, key=subscription_sort_key)
+    return sorted(filtered_rows, key=lambda row: (clean_text(row.get("Center")).upper(), subscription_sort_key(row)))
 
 
 def load_post_label_subscriptions(
@@ -559,9 +569,10 @@ def load_post_label_subscriptions(
                 ON LTRIM(RTRIM(COALESCE(s.[Center], ''))) = LTRIM(RTRIM(COALESCE(c.[Center], '')))
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
               AND UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = 'POST'
+              AND s.[Sub_ExpDate] >= :cutoff_date
             """
         ),
-        {"delivered_from": delivered_from.strip()},
+        {"delivered_from": delivered_from.strip(), "cutoff_date": cutoff_date},
     ).mappings().all()
     filtered_rows = []
     for row in rows:

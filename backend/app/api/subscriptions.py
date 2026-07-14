@@ -1,7 +1,7 @@
 from datetime import date
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from rapidfuzz import fuzz
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -642,20 +642,32 @@ def create_subscription(payload: SubscriptionCreate, db: Session = Depends(get_d
 
 
 @router.put("/{id}", response_model=SubscriptionRead)
-def update_subscription(id: str, payload: SubscriptionUpdate, db: Session = Depends(get_db)) -> Subscription:
+async def update_subscription(
+    id: str,
+    payload: SubscriptionUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Subscription:
     subscription = db.get(Subscription, id)
     if subscription is None:
         raise HTTPException(status_code=404, detail="Subscription not found")
 
+    raw_payload = await request.json()
+    if not isinstance(raw_payload, dict):
+        raise HTTPException(status_code=422, detail="Update payload must be an object")
+
     values = payload.model_dump()
-    center_name = values.get("Center")
+    update_fields = [field for field in raw_payload if field in values]
+
+    center_name = values.get("Center") if "Center" in update_fields else None
     if center_name is not None and str(center_name).strip() and db.get(Center, str(center_name).strip()) is None:
         raise HTTPException(
             status_code=422,
             detail=f"Center {center_name} does not exist. Create the center first or enter an existing center name.",
         )
 
-    for field, value in values.items():
+    for field in update_fields:
+        value = values[field]
         setattr(subscription, field, str(value).strip() if field == "Center" and value is not None else value)
 
     try:

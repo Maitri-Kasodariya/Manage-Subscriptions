@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from rapidfuzz import fuzz
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -363,13 +363,19 @@ def create_center(payload: CenterCreate, db: Session = Depends(get_db)) -> Cente
 
 
 @router.put("/{id}", response_model=CenterRead)
-def update_center(id: str, payload: CenterUpdate, db: Session = Depends(get_db)) -> Center:
+async def update_center(id: str, payload: CenterUpdate, request: Request, db: Session = Depends(get_db)) -> Center:
     center = db.get(Center, id)
     if center is None:
         raise HTTPException(status_code=404, detail="Center not found")
 
-    for field, value in payload.model_dump().items():
-        setattr(center, field, value)
+    raw_payload = await request.json()
+    if not isinstance(raw_payload, dict):
+        raise HTTPException(status_code=422, detail="Update payload must be an object")
+
+    values = payload.model_dump()
+    for field in raw_payload:
+        if field in values:
+            setattr(center, field, values[field])
 
     try:
         db.commit()
