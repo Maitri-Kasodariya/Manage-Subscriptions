@@ -3,6 +3,7 @@
 This document explains how the project is structured and where to make changes. It is intended for a developer who did not build the app but needs to maintain or extend it.
 
 For install and run instructions, see `README.md`.
+For user-facing product instructions, see `USER_GUIDE.md`.
 For common failures, causes, and fixes, see `COMMON_ISSUES.md`.
 
 ## System Overview
@@ -59,6 +60,7 @@ Router registration:
 ```python
 app.include_router(centers_router)
 app.include_router(excel_management_router)
+app.include_router(excel_validation_router)
 app.include_router(imports_router)
 app.include_router(reports_router)
 app.include_router(subscriptions_router)
@@ -297,7 +299,7 @@ Responsibilities:
 Important behavior:
 
 - `.xlsx` and `.xls` are supported.
-- The endpoint reads Excel rows but does not validate old import rules.
+- The endpoint reads Excel rows for import flows. Full rule-based validation lives in `excel_validation.py`.
 - Subscription Import frontend scan only checks that `Subscription_No` is present and not duplicated inside the Excel file.
 - Other missing/invalid fields are allowed through the scan and are reported by backend/database commit errors if insertion fails.
 - Commit uses database writes. Be careful when testing against production data.
@@ -340,6 +342,46 @@ Responsibilities:
 - Return preview rows and generated `.xlsx` download payloads.
 
 This API is read-only and does not touch SQL Server.
+
+New Excel output uppercases string values before preview/download. Renewal output is not uppercased here.
+
+### Excel Validation API
+
+File: `backend/app/api/excel_validation.py`
+
+Routes:
+
+- `POST /excel-validation/validate`
+
+Responsibilities:
+
+- Read uploaded `.xls` or `.xlsx` files.
+- Validate rows as New or Renew based on `import_type`.
+- Accept `enabled_rule_ids` so the frontend can skip unchecked rules.
+- Return structured row errors with `rule_id`, `field`, and `message`.
+- Return the active rule list in `summary.rules`.
+
+Rule architecture:
+
+- Rules are stored in `NEW_RULES` and `RENEW_RULES`.
+- Each rule has an `id`, `flow`, `field`, `label`, and `operation`.
+- `validate_row_with_rules` dispatches to validators by `operation`.
+- The frontend has matching rule metadata in `ExcelValidation.tsx` for pre-validation display.
+
+Current operation types:
+
+- `excel_mandatory_fields`
+- `database_exists`
+- `database_subscription_exists`
+- `excel_value_equals`
+- `excel_value_in`
+- `excel_value_by_country`
+
+Performance notes:
+
+- Center validation loads `CenterMaster.Center` once into memory, only if the center rule is enabled.
+- Renew subscription existence collects unique Excel `subscription_no` values and queries `Subscription_New` in chunks of 1000.
+- If a database-backed rule is unchecked, its database lookup is skipped.
 
 ### Reports API
 
@@ -683,6 +725,29 @@ Related backend:
 
 - `backend/app/api/reports.py`
 
+### Excel Validation
+
+File: `frontend/src/pages/ExcelValidation.tsx`
+
+Responsibilities:
+
+- Upload Excel files for validation.
+- Select validation type: New or Renew.
+- Display validation rules at the top with checkboxes.
+- Send enabled rule ids to the backend.
+- Render Excel rows in a scrollable grid.
+- Keep the Error column sticky on the right.
+- Highlight rows with errors.
+- Let users mark row errors as resolved/reopened locally.
+
+Related frontend API functions:
+
+- `validateExcelFile`
+
+Related backend:
+
+- `backend/app/api/excel_validation.py`
+
 ## Common Flows
 
 ### App Startup
@@ -742,6 +807,19 @@ User uploads Excel
   -> user commits selected fields
   -> POST /imports/commit
   -> backend INSERT or UPDATE
+```
+
+### Excel Validation
+
+```text
+User uploads Excel
+  -> user selects New or Renew
+  -> user checks/unchecks validation rules
+  -> POST /excel-validation/validate with enabled_rule_ids
+  -> backend reads rows with pandas
+  -> backend runs selected rules only
+  -> row-level structured errors return
+  -> frontend shows errors in sticky right column
 ```
 
 ### Report Preview
@@ -863,6 +941,7 @@ Center API                     backend/app/api/centers.py
 Subscription API               backend/app/api/subscriptions.py
 Excel import/commit API        backend/app/api/imports.py
 Excel management API           backend/app/api/excel_management.py
+Excel validation API           backend/app/api/excel_validation.py
 PDF report API                 backend/app/api/reports.py
 
 Frontend startup               frontend/src/main.tsx
@@ -876,5 +955,6 @@ Create/edit page               frontend/src/pages/CreateRecord.tsx
 Renewal import page            frontend/src/pages/RenewalImport.tsx
 Subscription import page       frontend/src/pages/SubscriptionImport.tsx
 Excel management page          frontend/src/pages/ExcelManagement.tsx
+Excel validation page          frontend/src/pages/ExcelValidation.tsx
 Report generation page         frontend/src/pages/ReportGeneration.tsx
 ```

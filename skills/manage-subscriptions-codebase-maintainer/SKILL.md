@@ -16,6 +16,7 @@ This skill is for development work. For only setup/run/restart tasks, use `manag
 Before editing, inspect the request and read only the relevant docs:
 
 - `README.md`: setup, run commands, environment variables.
+- `USER_GUIDE.md`: user-facing product guide.
 - `TECHNICAL.md`: architecture, file map, flows, edit points.
 - `FEATURES.md`: product behavior and user-facing functions.
 
@@ -36,6 +37,8 @@ backend/app/schemas/subscription.py  subscription API schemas
 backend/app/api/centers.py           center list/filter/CRUD
 backend/app/api/subscriptions.py     subscription list/filter/CRUD
 backend/app/api/imports.py           Excel read, subscription exists, commit
+backend/app/api/excel_validation.py  Excel validation rules and row errors
+backend/app/api/excel_management.py  New/Renewal Excel split/download
 backend/app/api/reports.py           ReportLab PDF reports
 ```
 
@@ -52,6 +55,8 @@ frontend/src/pages/Subscriptions.tsx subscriptions table/filter UI
 frontend/src/pages/CreateRecord.tsx  center/subscription create/edit form
 frontend/src/pages/RenewalImport.tsx Excel renewal comparison/commit UI
 frontend/src/pages/SubscriptionImport.tsx Excel new subscription import UI
+frontend/src/pages/ExcelValidation.tsx selectable Excel validation UI
+frontend/src/pages/ExcelManagement.tsx New/Renewal Excel split/download UI
 frontend/src/pages/ReportGeneration.tsx report inputs, preview, download
 ```
 
@@ -73,6 +78,8 @@ frontend/src/pages/ReportGeneration.tsx report inputs, preview, download
    - Subscriptions
    - Create/edit record
    - Renewal import
+   - Excel validation
+   - Excel management
    - Report generation
    - Shared API/types/layout
    - Backend config/database
@@ -291,6 +298,72 @@ Upload Excel
 ```
 
 Do not add broad required-field scan checks unless the user explicitly asks. Missing non-Subscription_No values should be allowed through scan and reported as commit failures if the backend/database rejects the row.
+
+### Excel Validation
+
+Files:
+
+```text
+backend/app/api/excel_validation.py
+frontend/src/pages/ExcelValidation.tsx
+frontend/src/services/api.ts
+frontend/src/types/api.ts
+```
+
+Current flow:
+
+```text
+Upload Excel
+  -> select New or Renew
+  -> user checks/unchecks rules
+  -> POST /excel-validation/validate with enabled_rule_ids
+  -> backend reads Excel and runs selected rules
+  -> frontend shows row errors in sticky right-side Error column
+```
+
+Rule guidance:
+
+- Keep New and Renew rule sets separate.
+- Add backend rule metadata to `NEW_RULES` or `RENEW_RULES`.
+- Add matching frontend metadata in `ExcelValidation.tsx`.
+- Add/update TypeScript fields in `frontend/src/types/api.ts`.
+- If a rule can be disabled, backend must skip any database lookup needed only by that rule.
+- Avoid per-row database queries. Batch values from the Excel file and query once or in chunks.
+
+Current rule operations:
+
+- `excel_mandatory_fields`
+- `database_exists`
+- `database_subscription_exists`
+- `excel_value_equals`
+- `excel_value_in`
+- `excel_value_by_country`
+
+### Excel Management
+
+Files:
+
+```text
+backend/app/api/excel_management.py
+frontend/src/pages/ExcelManagement.tsx
+frontend/src/services/api.ts
+frontend/src/types/api.ts
+```
+
+Current flow:
+
+```text
+Upload one or more Excel files
+  -> split rows by subscription type
+  -> preview New and Renewal outputs
+  -> download generated Excel files
+```
+
+Important behavior:
+
+- This workflow is read-only and does not write to SQL Server.
+- New Excel output uppercases string values before preview/download.
+- Renewal Excel output is not uppercased here.
 
 ### Reports
 

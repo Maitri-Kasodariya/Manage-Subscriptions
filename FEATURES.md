@@ -3,6 +3,7 @@
 This document describes what the Manage Subscriptions project does from a user and functional perspective.
 
 For setup instructions, see `README.md`.
+For user-facing product instructions, see `USER_GUIDE.md`.
 For developer architecture, see `TECHNICAL.md`.
 
 ## Purpose
@@ -17,6 +18,8 @@ It helps users:
 - Create, update, and delete center/subscription records.
 - Import renewal Excel files.
 - Import new subscription Excel files.
+- Validate Excel files before import.
+- Split mixed Excel files into New and Renewal outputs.
 - Compare incoming renewal data with existing database data.
 - Generate printable PDF reports.
 
@@ -144,6 +147,69 @@ Important behavior:
 - Excel upload and scan do not write to the database.
 - Database inserts happen only when `Commit Valid Rows` is clicked.
 - Other missing fields are not blocked during scan; if the database/backend rejects a row, the error appears in commit results.
+
+### Excel Validation
+
+The Excel Validation page checks New or Renew Excel files before import or processing.
+
+Main functions:
+
+- Upload an Excel file.
+- Select validation type: New or Renew.
+- Review all available validation rules at the top.
+- Enable or disable rules with checkboxes.
+- Validate all rows without writing to the database.
+- Show row errors in a sticky right-side Error column.
+- Highlight records with errors.
+- Mark a row error as resolved or reopen it.
+
+New validation rules:
+
+- Mandatory fields are filled.
+- `Center` exists in `CenterMaster.Center`.
+- `Subscription_Type` is `NEW`.
+- `Language` is one of `HINDI`, `GUJRATI`, `MARATHI`, `ENGLISH`.
+- `Subscription_No_of_year` is numeric and valid for the row country.
+
+Renew validation rules:
+
+- Mandatory fields are filled.
+- `subscription_no` exists in `Subscription_New.Subscription_No`.
+- `center` exists in `CenterMaster.Center`.
+- `Subscription_Type` is `RENEWAL`.
+- `language` is one of `HINDI`, `GUJRATI`, `MARATHI`, `ENGLISH`.
+- `NoOf` is numeric and valid for the row country.
+
+Country/year rule:
+
+- India allows `1`, `2`, or `3`.
+- Outside India allows only `1`.
+
+Important behavior:
+
+- Validation does not write to the database.
+- Unchecked rules are not run.
+- If the center rule is unchecked, the backend skips the center lookup.
+- Renew subscription existence is checked in batches, not row by row.
+
+### Excel Management
+
+The Excel Management page splits mixed Excel files into New and Renewal output files.
+
+Main functions:
+
+- Upload one or more Excel files.
+- Detect subscription type.
+- Split rows into New and Renewal groups.
+- Preview each generated output.
+- Download New and Renewal Excel files separately.
+
+Important behavior:
+
+- This workflow is read-only.
+- It does not write to the database.
+- New Excel output converts text values to uppercase.
+  Renewal Excel output is not uppercased by this workflow.
 
 ### Report Generation
 
@@ -481,6 +547,33 @@ GET /imports/subscriptions/{subscription_no}/exists
 POST /imports/commit
 ```
 
+### Excel Validation API
+
+Main functions:
+
+- Validate uploaded New or Renew Excel files.
+- Run only selected validation rules.
+- Return structured rule errors per row.
+
+Endpoint:
+
+```text
+POST /excel-validation/validate
+```
+
+### Excel Management API
+
+Main functions:
+
+- Split uploaded Excel rows into New and Renewal groups.
+- Generate downloadable Excel payloads.
+
+Endpoint:
+
+```text
+POST /excel-management/new-renewal-segregation
+```
+
 ### Reports API
 
 Main functions:
@@ -529,7 +622,7 @@ Excel import does not write to the database until commit is clicked.
 - Center-to-subscription relationship is logical, not enforced by a database foreign key.
 - Report generation may take a few seconds for large Delivered From values.
 - OS Labels can take longer for large overseas center lists. Keep an index on `dbo.Subscription_New (Center, Sub_ExpDate)` for better performance.
-- Excel import focuses on row reading and renewal comparison, not the older removed validation workflow.
+- Excel validation is available as a separate workflow before import/processing.
 
 ## Common Enhancement Ideas
 

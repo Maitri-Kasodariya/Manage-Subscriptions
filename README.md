@@ -8,6 +8,7 @@ The app has:
 - React + TypeScript + Material UI frontend
 - SQLAlchemy + pyodbc connection to SQL Server
 - Excel renewal import workflow
+- Excel validation workflow with selectable rules
 - Center and subscription CRUD/search
 - PDF report generation
 
@@ -40,6 +41,7 @@ No Docker is required. The app uses the existing database and does not create ne
 |   |   `-- types/
 |   `-- package.json
 |-- .gitignore
+|-- USER_GUIDE.md
 `-- README.md
 ```
 
@@ -189,6 +191,14 @@ cd frontend
 npm run preview
 ```
 
+## Documentation
+
+- `USER_GUIDE.md`: user-facing product guide.
+- `FEATURES.md`: feature and behavior reference.
+- `TECHNICAL.md`: developer architecture and maintenance guide.
+- `COMMON_ISSUES.md`: troubleshooting guide.
+- `skills/`: local Codex skills for running and maintaining the project.
+
 ## Main Features
 
 Frontend pages:
@@ -198,6 +208,7 @@ Frontend pages:
 - Subscriptions
 - Subscription Import
 - Renewal Import
+- Excel Validation
 - Excel Management
 - Report Generation
 
@@ -218,6 +229,7 @@ Backend API groups:
 - `POST /imports/commit`
 - `GET /imports/subscriptions/{subscription_no}/exists`
 - `POST /excel-management/new-renewal-segregation`
+- `POST /excel-validation/validate`
 - `GET /reports/center-listing/pdf`
 - `GET /reports/center-labels/pdf`
 - `GET /reports/hand-delivery/pdf`
@@ -262,6 +274,28 @@ The Excel Management page can:
 4. Download separate New and Renewal Excel files using the project templates.
 
 This workflow is read-only. It does not write to the database.
+
+New Excel output converts text values to uppercase before preview/download.
+
+## Excel Validation
+
+The Excel Validation page can:
+
+1. Upload an `.xls` or `.xlsx` file.
+2. Select a type: New or Renew.
+3. Show validation rules at the top with checkboxes.
+4. Run only the checked rules.
+5. Show row errors in a sticky right-side Error column.
+6. Let the user mark rows as resolved.
+
+Current rules include:
+
+- Mandatory fields for New and Renew files.
+- Center exists in `CenterMaster`.
+- Renew `subscription_no` exists in `Subscription_New`.
+- Subscription type matches the selected flow.
+- Language is one of `HINDI`, `GUJRATI`, `MARATHI`, `ENGLISH`.
+- Subscription year count follows the India/out-of-India rule.
 
 ## Report Generation
 

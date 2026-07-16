@@ -17,6 +17,7 @@ Assume the repository root contains:
 backend/
 frontend/
 README.md
+USER_GUIDE.md
 TECHNICAL.md
 FEATURES.md
 ```
@@ -27,6 +28,7 @@ Key files:
 backend/app/main.py
 backend/app/config.py
 backend/app/database.py
+backend/app/api/excel_validation.py
 backend/requirements.txt
 backend/.env.example
 frontend/package.json
@@ -217,6 +219,18 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8000/schema/tables" -TimeoutSec 30
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/centers?limit=1" -TimeoutSec 30
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/subscriptions?limit=1" -TimeoutSec 30
 ```
+
+### Safe Feature Checks
+
+Excel Validation is safe to open in the browser. It does not write to the database unless another import/commit workflow is used.
+
+The backend validation endpoint is:
+
+```text
+POST /excel-validation/validate
+```
+
+Do not post real files automatically unless the user asks. If testing manually, use a small sample Excel file and keep write endpoints untouched.
 
 ### Build Checks
 

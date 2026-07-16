@@ -287,6 +287,78 @@ cd backend
 python -m pip install -r requirements.txt
 ```
 
+## Excel Validation Shows Many Errors
+
+Symptoms:
+
+- Many rows are highlighted.
+- Error column lists missing mandatory fields.
+- Center or subscription-number rules fail.
+
+Likely reasons:
+
+- Wrong validation type was selected, for example Renew selected for a New file.
+- Excel headers do not match expected New/Renew column names.
+- Required cells are blank.
+- Center names do not match `CenterMaster.Center`.
+- Renew `subscription_no` values do not exist in `Subscription_New`.
+
+Fix:
+
+- Confirm the selected type: `New` or `Renew`.
+- Check the rules list at the top and uncheck rules that should not apply for this file.
+- Fill mandatory fields.
+- For empty receipt numbers, enter `0`.
+- Correct center spelling to match `CenterMaster.Center`.
+- For Renew files, confirm the subscription number exists in the Subscriptions page.
+
+## Excel Validation Is Slow
+
+Symptoms:
+
+- Validation takes longer than expected.
+- Request times out for a large file.
+
+Likely reasons:
+
+- Database-backed rules are enabled for a large Excel file.
+- SQL Server is slow or locked.
+- Center/subscription lookups are running against a large table.
+
+Fix:
+
+- Uncheck database-backed rules temporarily to isolate the slow rule.
+- Keep only necessary rules checked.
+- Restart backend if a previous request timed out.
+- Confirm SQL Server is responsive.
+
+Implementation notes:
+
+- Center validation loads centers once, not per row.
+- Renew subscription existence checks unique subscription numbers in batches, not one query per row.
+
+## Excel Management New Output Is Not Uppercase
+
+Symptoms:
+
+- Downloaded New Excel contains lowercase text.
+
+Likely reasons:
+
+- Backend was not restarted after code changes.
+- Browser is using an old response from a previous transform.
+
+Fix:
+
+- Restart the backend.
+- Re-run `Transform`.
+- Download the New Excel again.
+
+Note:
+
+- Only New Excel output is uppercased by Excel Management.
+- Renewal Excel output is not uppercased by this workflow.
+
 ## Build Fails
 
 Backend check:
