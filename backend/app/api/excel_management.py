@@ -151,6 +151,10 @@ def combined_remarks(row: dict[str, Any], mapping: dict[str, str]) -> str | None
     return joined or None
 
 
+def uppercase_text_values(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: value.upper() if isinstance(value, str) else value for key, value in row.items()}
+
+
 def classify_subscription_type(value: Any) -> str | None:
     normalized = normalize_text(value).lower()
     if not normalized:
@@ -163,35 +167,37 @@ def classify_subscription_type(value: Any) -> str | None:
 
 
 def build_new_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str, Any]:
-    return {
-        "Subscription_no": row_value(row, mapping, "subscription_no"),
-        "Receipt_No": row_value(row, mapping, "receipt_no"),
-        "Subscription_Type": "NEW",
-        "Renewal_No": None,
-        "Language": row_value(row, mapping, "language"),
-        "Title": row_value(row, mapping, "title"),
-        "FNAME": row_value(row, mapping, "first_name"),
-        "MNAME": row_value(row, mapping, "middle_name"),
-        "LNAME": row_value(row, mapping, "last_name"),
-        "Address": row_value(row, mapping, "address"),
-        "Center": row_value(row, mapping, "center"),
-        "City": row_value(row, mapping, "city"),
-        "State": row_value(row, mapping, "state"),
-        "Country": row_value(row, mapping, "country"),
-        "Pin": row_value(row, mapping, "pin"),
-        "Contact_Person": None,
-        "PhoneNo": row_value(row, mapping, "phone"),
-        "MobileNo": row_value(row, mapping, "mobile"),
-        "Booked_At_Center": row_value(row, mapping, "booked_at_center"),
-        "Subscription_No_of_year": row_value(row, mapping, "subscription_years"),
-        "Sub_StartDate": row_value(row, mapping, "start_date"),
-        "Sub_ExpDate": row_value(row, mapping, "expiry_date"),
-        "Sub_NoOfCopies": row_value(row, mapping, "copies"),
-        "Copy_Issued": row_value(row, mapping, "copy_issued"),
-        "Comments": row_value(row, mapping, "comments"),
-        "Remarks": combined_remarks(row, mapping),
-        "ACC": row_value(row, mapping, "account"),
-    }
+    return uppercase_text_values(
+        {
+            "Subscription_no": row_value(row, mapping, "subscription_no"),
+            "Receipt_No": row_value(row, mapping, "receipt_no"),
+            "Subscription_Type": "NEW",
+            "Renewal_No": None,
+            "Language": row_value(row, mapping, "language"),
+            "Title": row_value(row, mapping, "title"),
+            "FNAME": row_value(row, mapping, "first_name"),
+            "MNAME": row_value(row, mapping, "middle_name"),
+            "LNAME": row_value(row, mapping, "last_name"),
+            "Address": row_value(row, mapping, "address"),
+            "Center": row_value(row, mapping, "center"),
+            "City": row_value(row, mapping, "city"),
+            "State": row_value(row, mapping, "state"),
+            "Country": row_value(row, mapping, "country"),
+            "Pin": row_value(row, mapping, "pin"),
+            "Contact_Person": None,
+            "PhoneNo": row_value(row, mapping, "phone"),
+            "MobileNo": row_value(row, mapping, "mobile"),
+            "Booked_At_Center": row_value(row, mapping, "booked_at_center"),
+            "Subscription_No_of_year": row_value(row, mapping, "subscription_years"),
+            "Sub_StartDate": row_value(row, mapping, "start_date"),
+            "Sub_ExpDate": row_value(row, mapping, "expiry_date"),
+            "Sub_NoOfCopies": row_value(row, mapping, "copies"),
+            "Copy_Issued": row_value(row, mapping, "copy_issued"),
+            "Comments": row_value(row, mapping, "comments"),
+            "Remarks": combined_remarks(row, mapping),
+            "ACC": row_value(row, mapping, "account"),
+        }
+    )
 
 
 def build_renewal_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str, Any]:
