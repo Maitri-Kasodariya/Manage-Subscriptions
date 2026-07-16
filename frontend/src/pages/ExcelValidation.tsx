@@ -5,6 +5,7 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Chip,
   FormControl,
   InputLabel,
@@ -32,8 +33,11 @@ function displayValue(value: unknown) {
 }
 
 function operationLabel(operation: string) {
+  if (operation === 'excel_mandatory_fields') return 'Mandatory';
   if (operation === 'database_exists') return 'DB exists';
+  if (operation === 'database_subscription_exists') return 'Subscription exists';
   if (operation === 'excel_value_equals') return 'Excel value';
+  if (operation === 'excel_value_required') return 'Required';
   if (operation === 'excel_value_in') return 'Allowed values';
   if (operation === 'excel_value_by_country') return 'Country rule';
   if (operation === 'equals') return 'Equals';
@@ -51,6 +55,30 @@ const stickyErrorCellSx = {
 
 const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> = {
   new: [
+    {
+      id: 'new_mandatory_fields',
+      flow: 'new',
+      field: 'mandatory_fields',
+      fields: [
+        'Receipt_No',
+        'Subscription_Type',
+        'Subscription_no',
+        'Language',
+        'Title',
+        'FNAME',
+        'LNAME',
+        'Address',
+        'Center',
+        'City',
+        'State',
+        'Country',
+        'Pin',
+        'Booked_At_Center',
+      ],
+      any_of_field_groups: [{ fields: ['PhoneNo', 'MobileNo'], label: 'PhoneNo or MobileNo' }],
+      label: 'Receipt, subscription, subscriber, address, center, and contact fields are mandatory',
+      operation: 'excel_mandatory_fields',
+    },
     {
       id: 'new_center_exists',
       flow: 'new',
@@ -86,6 +114,41 @@ const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> 
     },
   ],
   renew: [
+    {
+      id: 'renew_mandatory_fields',
+      flow: 'renew',
+      field: 'mandatory_fields',
+      fields: [
+        'ReceiptNo',
+        'Subscription_Type',
+        'subscription_no',
+        'language',
+        'Title',
+        'fname',
+        'lname',
+        'address',
+        'center',
+        'City',
+        'State',
+        'Country',
+        'pin',
+        'BOOKED AT CENTER',
+      ],
+      any_of_field_groups: [
+        { fields: ['SadhakPhoneNo', 'SadhakMobileno'], label: 'SadhakPhoneNo or SadhakMobileno' },
+      ],
+      label: 'Receipt, subscription, subscriber, address, center, and contact fields are mandatory',
+      operation: 'excel_mandatory_fields',
+    },
+    {
+      id: 'renew_subscription_no_exists',
+      flow: 'renew',
+      field: 'subscription_no',
+      label: 'subscription_no must exist in Subscription_New.Subscription_No',
+      operation: 'database_subscription_exists',
+      database_table: 'dbo.Subscription_New',
+      database_column: 'Subscription_No',
+    },
     {
       id: 'renew_center_exists',
       flow: 'renew',
@@ -126,6 +189,7 @@ export default function ExcelValidation() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validationType, setValidationType] = useState<ExcelValidationType>('new');
   const [result, setResult] = useState<ExcelValidationResponse | null>(null);
+  const [disabledRuleIds, setDisabledRuleIds] = useState<Set<string>>(new Set());
   const [resolvedRows, setResolvedRows] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -137,7 +201,8 @@ export default function ExcelValidation() {
     [errorRows, resolvedRows],
   );
   const openErrorCount = errorRows.length - resolvedErrorCount;
-  const visibleRules = result?.summary.rules ?? validationRulesByType[validationType];
+  const visibleRules = validationRulesByType[validationType];
+  const enabledRuleIds = visibleRules.filter((rule) => !disabledRuleIds.has(rule.id)).map((rule) => rule.id);
 
   function handleFileChange(fileList: FileList | null) {
     setSelectedFile(fileList?.[0] ?? null);
@@ -160,7 +225,7 @@ export default function ExcelValidation() {
     setError(null);
 
     try {
-      const response = await validateExcelFile(selectedFile, validationType);
+      const response = await validateExcelFile(selectedFile, validationType, enabledRuleIds);
       setResult(response);
       setMessage(
         `Validated ${response.summary.total_rows} rows. ${response.summary.invalid_rows} rows need attention.`,
@@ -182,6 +247,30 @@ export default function ExcelValidation() {
       }
       return next;
     });
+  }
+
+  function toggleRule(ruleId: string, checked: boolean) {
+    setDisabledRuleIds((current) => {
+      const next = new Set(current);
+      if (checked) {
+        next.delete(ruleId);
+      } else {
+        next.add(ruleId);
+      }
+      return next;
+    });
+    setResult(null);
+    setResolvedRows(new Set());
+    setMessage(null);
+    setError(null);
+  }
+
+  function handleValidationTypeChange(nextType: ExcelValidationType) {
+    setValidationType(nextType);
+    setResult(null);
+    setResolvedRows(new Set());
+    setMessage(null);
+    setError(null);
   }
 
   return (
@@ -209,7 +298,7 @@ export default function ExcelValidation() {
                 labelId="excel-validation-type-label"
                 label="Type"
                 value={validationType}
-                onChange={(event) => setValidationType(event.target.value as ExcelValidationType)}
+                onChange={(event) => handleValidationTypeChange(event.target.value as ExcelValidationType)}
               >
                 <MenuItem value="new">New</MenuItem>
                 <MenuItem value="renew">Renew</MenuItem>
@@ -233,15 +322,29 @@ export default function ExcelValidation() {
               {visibleRules.map((rule, index) => (
                 <Stack
                   key={rule.id}
-                  direction={{ xs: 'column', sm: 'row' }}
+                  direction="row"
                   spacing={1}
-                  alignItems={{ sm: 'center' }}
+                  alignItems="center"
                   sx={{ py: 0.5 }}
                 >
-                  <Chip size="small" label={index + 1} sx={{ width: 32 }} />
-                  <Typography variant="body2" sx={{ flexGrow: 1 }}>
-                    {rule.label}
-                  </Typography>
+                  <Checkbox
+                    size="small"
+                    checked={!disabledRuleIds.has(rule.id)}
+                    onChange={(event) => toggleRule(rule.id, event.target.checked)}
+                    disabled={loading}
+                  />
+                  <Chip size="small" label={index + 1} sx={{ width: 32, flexShrink: 0 }} />
+                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: disabledRuleIds.has(rule.id) ? 'text.disabled' : 'text.primary',
+                        textDecoration: disabledRuleIds.has(rule.id) ? 'line-through' : 'none',
+                      }}
+                    >
+                      {rule.label}
+                    </Typography>
+                  </Box>
                   <Chip size="small" variant="outlined" label={operationLabel(rule.operation)} />
                 </Stack>
               ))}

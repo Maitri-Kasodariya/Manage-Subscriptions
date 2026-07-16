@@ -60,6 +60,8 @@ export type ExcelValidationRule = {
   id: string;
   flow: ExcelValidationType;
   field: string;
+  fields?: string[];
+  any_of_field_groups?: { fields: string[]; label: string }[];
   label: string;
   operation: string;
   expected_value?: string;

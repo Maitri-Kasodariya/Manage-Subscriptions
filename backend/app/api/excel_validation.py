@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+import json
 from typing import Any, Literal, TypedDict
 
 import pandas as pd
@@ -26,6 +28,8 @@ class ValidationRule(TypedDict, total=False):
     id: str
     flow: ExcelValidationType
     field: str
+    fields: list[str]
+    any_of_field_groups: list[dict[str, object]]
     label: str
     operation: str
     expected_value: str
@@ -43,6 +47,7 @@ class ValidationError(TypedDict):
 
 class ValidationContext(TypedDict):
     valid_centers: set[str]
+    valid_subscription_numbers: set[str]
 
 
 ALLOWED_LANGUAGES = ["HINDI", "GUJRATI", "MARATHI", "ENGLISH"]
@@ -50,6 +55,30 @@ INDIA_SUBSCRIPTION_YEARS = [1, 2, 3]
 OUT_OF_INDIA_SUBSCRIPTION_YEARS = [1]
 
 NEW_RULES: list[ValidationRule] = [
+    {
+        "id": "new_mandatory_fields",
+        "flow": "new",
+        "field": "mandatory_fields",
+        "fields": [
+            "Receipt_No",
+            "Subscription_Type",
+            "Subscription_no",
+            "Language",
+            "Title",
+            "FNAME",
+            "LNAME",
+            "Address",
+            "Center",
+            "City",
+            "State",
+            "Country",
+            "Pin",
+            "Booked_At_Center",
+        ],
+        "any_of_field_groups": [{"fields": ["PhoneNo", "MobileNo"], "label": "PhoneNo or MobileNo"}],
+        "label": "Receipt, subscription, subscriber, address, center, and contact fields are mandatory",
+        "operation": "excel_mandatory_fields",
+    },
     {
         "id": "new_center_exists",
         "flow": "new",
@@ -86,6 +115,41 @@ NEW_RULES: list[ValidationRule] = [
 ]
 
 RENEW_RULES: list[ValidationRule] = [
+    {
+        "id": "renew_mandatory_fields",
+        "flow": "renew",
+        "field": "mandatory_fields",
+        "fields": [
+            "ReceiptNo",
+            "Subscription_Type",
+            "subscription_no",
+            "language",
+            "Title",
+            "fname",
+            "lname",
+            "address",
+            "center",
+            "City",
+            "State",
+            "Country",
+            "pin",
+            "BOOKED AT CENTER",
+        ],
+        "any_of_field_groups": [
+            {"fields": ["SadhakPhoneNo", "SadhakMobileno"], "label": "SadhakPhoneNo or SadhakMobileno"}
+        ],
+        "label": "Receipt, subscription, subscriber, address, center, and contact fields are mandatory",
+        "operation": "excel_mandatory_fields",
+    },
+    {
+        "id": "renew_subscription_no_exists",
+        "flow": "renew",
+        "field": "subscription_no",
+        "label": "subscription_no must exist in Subscription_New.Subscription_No",
+        "operation": "database_subscription_exists",
+        "database_table": "dbo.Subscription_New",
+        "database_column": "Subscription_No",
+    },
     {
         "id": "renew_center_exists",
         "flow": "renew",
@@ -137,11 +201,50 @@ def load_valid_centers(db: Session) -> set[str]:
     return {normalize_lookup_value(center) for center in rows if normalize_lookup_value(center)}
 
 
-def load_validation_context(db: Session) -> ValidationContext:
-    valid_centers = load_valid_centers(db)
-    if not valid_centers:
-        raise HTTPException(status_code=400, detail="No centers are available in CenterMaster")
-    return {"valid_centers": valid_centers}
+def load_valid_subscription_numbers(db: Session, rows: list[dict[str, Any]], field: str) -> set[str]:
+    subscription_numbers = sorted(
+        {normalize_lookup_value(row.get(field)) for row in rows if normalize_lookup_value(row.get(field))}
+    )
+    if not subscription_numbers:
+        return set()
+
+    valid_subscription_numbers: set[str] = set()
+    chunk_size = 1000
+    for chunk_start in range(0, len(subscription_numbers), chunk_size):
+        chunk = subscription_numbers[chunk_start : chunk_start + chunk_size]
+        params = {f"subscription_no_{index}": subscription_no for index, subscription_no in enumerate(chunk)}
+        placeholders = ", ".join(f":{key}" for key in params)
+        existing_rows = db.execute(
+            text(
+                f"""
+                SELECT [Subscription_No]
+                FROM [dbo].[Subscription_New]
+                WHERE [Subscription_No] IN ({placeholders})
+                """
+            ),
+            params,
+        ).scalars()
+        valid_subscription_numbers.update(
+            normalize_lookup_value(subscription_no) for subscription_no in existing_rows if normalize_lookup_value(subscription_no)
+        )
+
+    return valid_subscription_numbers
+
+
+def load_validation_context(db: Session, rules: list[ValidationRule], rows: list[dict[str, Any]]) -> ValidationContext:
+    context: ValidationContext = {"valid_centers": set(), "valid_subscription_numbers": set()}
+
+    if any(rule["operation"] == "database_exists" for rule in rules):
+        valid_centers = load_valid_centers(db)
+        if not valid_centers:
+            raise HTTPException(status_code=400, detail="No centers are available in CenterMaster")
+        context["valid_centers"] = valid_centers
+
+    subscription_rules = [rule for rule in rules if rule["operation"] == "database_subscription_exists"]
+    if subscription_rules:
+        context["valid_subscription_numbers"] = load_valid_subscription_numbers(db, rows, subscription_rules[0]["field"])
+
+    return context
 
 
 def error(rule: ValidationRule, message: str, field: str | None = None) -> ValidationError:
@@ -163,6 +266,22 @@ def validate_center_exists(row: dict[str, Any], rule: ValidationRule, context: V
 
     if center_value not in context["valid_centers"]:
         return [error(rule, f"{center_column} '{row.get(center_column)}' is not present in CenterMaster")]
+
+    return []
+
+
+def validate_subscription_no_exists(row: dict[str, Any], rule: ValidationRule, context: ValidationContext) -> list[ValidationError]:
+    field = rule["field"]
+    if field not in row:
+        return [error(rule, f"{field} column is required")]
+
+    raw_value = row.get(field)
+    subscription_no = normalize_lookup_value(raw_value)
+    if not subscription_no:
+        return [error(rule, f"{field} is required")]
+
+    if subscription_no not in context["valid_subscription_numbers"]:
+        return [error(rule, f"{field} '{raw_value}' was not found in Subscription_New")]
 
     return []
 
@@ -218,6 +337,42 @@ def validate_value_in_allowed_list(row: dict[str, Any], rule: ValidationRule) ->
         ]
 
     return []
+
+
+def validate_required_value(row: dict[str, Any], rule: ValidationRule) -> list[ValidationError]:
+    field = rule["field"]
+    if field not in row:
+        return [error(rule, f"{field} column is required. Add 0 if empty.")]
+
+    raw_value = row.get(field)
+    if not normalize_lookup_value(raw_value):
+        return [error(rule, f"{field} should not be empty. Add 0 if empty.")]
+
+    return []
+
+
+def validate_mandatory_fields(row: dict[str, Any], rule: ValidationRule) -> list[ValidationError]:
+    errors: list[ValidationError] = []
+
+    for field in rule["fields"]:
+        raw_value = row.get(field)
+        if field not in row or not normalize_lookup_value(raw_value):
+            message = f"{field} is mandatory."
+            if field in {"Receipt_No", "ReceiptNo"}:
+                message = f"{field} is mandatory. Add 0 if empty."
+            errors.append(error(rule, message, field))
+
+    for group in rule.get("any_of_field_groups", []):
+        fields = group.get("fields")
+        label = str(group.get("label", " or ".join(fields) if isinstance(fields, list) else "Contact number"))
+        if not isinstance(fields, list) or not all(isinstance(field, str) for field in fields):
+            continue
+
+        has_value = any(field in row and normalize_lookup_value(row.get(field)) for field in fields)
+        if not has_value:
+            errors.append(error(rule, f"{label} is mandatory.", "/".join(fields)))
+
+    return errors
 
 
 def parse_subscription_year(value: Any) -> int | None:
@@ -276,24 +431,6 @@ def validate_subscription_years_by_country(row: dict[str, Any], rule: Validation
     return []
 
 
-def validate_new_row(row: dict[str, Any], context: ValidationContext) -> list[ValidationError]:
-    return [
-        *validate_center_exists(row, NEW_RULES[0], context),
-        *validate_subscription_type(row, NEW_RULES[1]),
-        *validate_value_in_allowed_list(row, NEW_RULES[2]),
-        *validate_subscription_years_by_country(row, NEW_RULES[3]),
-    ]
-
-
-def validate_renew_row(row: dict[str, Any], context: ValidationContext) -> list[ValidationError]:
-    return [
-        *validate_center_exists(row, RENEW_RULES[0], context),
-        *validate_subscription_type(row, RENEW_RULES[1]),
-        *validate_value_in_allowed_list(row, RENEW_RULES[2]),
-        *validate_subscription_years_by_country(row, RENEW_RULES[3]),
-    ]
-
-
 def rules_for_type(import_type: ExcelValidationType) -> list[ValidationRule]:
     if import_type == "new":
         return NEW_RULES
@@ -302,35 +439,76 @@ def rules_for_type(import_type: ExcelValidationType) -> list[ValidationRule]:
     raise HTTPException(status_code=422, detail="Validation type must be new or renew")
 
 
-def validate_row_for_type(
-    import_type: ExcelValidationType,
+def parse_enabled_rule_ids(raw_value: str | None, rules: list[ValidationRule]) -> set[str]:
+    rule_ids = {rule["id"] for rule in rules}
+    if raw_value is None or raw_value.strip() == "":
+        return rule_ids
+
+    try:
+        parsed_value = json.loads(raw_value)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="enabled_rule_ids must be a JSON array") from exc
+
+    if not isinstance(parsed_value, list) or not all(isinstance(rule_id, str) for rule_id in parsed_value):
+        raise HTTPException(status_code=422, detail="enabled_rule_ids must be a JSON array of rule ids")
+
+    unknown_rule_ids = sorted(set(parsed_value) - rule_ids)
+    if unknown_rule_ids:
+        raise HTTPException(status_code=422, detail=f"Unsupported rule ids: {', '.join(unknown_rule_ids)}")
+
+    return set(parsed_value)
+
+
+def validate_row_with_rules(
     row: dict[str, Any],
+    rules: list[ValidationRule],
     context: ValidationContext,
 ) -> list[ValidationError]:
-    if import_type == "new":
-        return validate_new_row(row, context)
-    if import_type == "renew":
-        return validate_renew_row(row, context)
-    raise HTTPException(status_code=422, detail="Validation type must be new or renew")
+    errors: list[ValidationError] = []
+    for rule in rules:
+        operation = rule["operation"]
+        if operation == "database_exists":
+            errors.extend(validate_center_exists(row, rule, context))
+        elif operation == "database_subscription_exists":
+            errors.extend(validate_subscription_no_exists(row, rule, context))
+        elif operation == "excel_value_equals":
+            errors.extend(validate_subscription_type(row, rule))
+        elif operation == "excel_value_required":
+            errors.extend(validate_required_value(row, rule))
+        elif operation == "excel_mandatory_fields":
+            errors.extend(validate_mandatory_fields(row, rule))
+        elif operation == "excel_value_in":
+            errors.extend(validate_value_in_allowed_list(row, rule))
+        elif operation == "excel_value_by_country":
+            errors.extend(validate_subscription_years_by_country(row, rule))
+        else:
+            raise HTTPException(status_code=500, detail=f"Unsupported validation operation: {operation}")
+    return errors
 
 
 @router.post("/validate")
 async def validate_excel(
     import_type: ExcelValidationType = Form(...),
+    enabled_rule_ids: str | None = Form(default=None),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     content = await file.read()
     dataframe = read_excel_file(file, content)
     columns = [str(column) for column in dataframe.columns.tolist()]
-    rules = rules_for_type(import_type)
-    context = load_validation_context(db)
+    all_rules = rules_for_type(import_type)
+    enabled_ids = parse_enabled_rule_ids(enabled_rule_ids, all_rules)
+    rules = [rule for rule in all_rules if rule["id"] in enabled_ids]
+    row_payloads = [
+        (index, row_to_payload(raw_row))
+        for index, raw_row in enumerate(dataframe.to_dict(orient="records"), start=2)
+    ]
+    context = load_validation_context(db, rules, [row for _, row in row_payloads])
 
     rows: list[dict[str, Any]] = []
     invalid_count = 0
-    for index, raw_row in enumerate(dataframe.to_dict(orient="records"), start=2):
-        row = row_to_payload(raw_row)
-        errors = validate_row_for_type(import_type, row, context)
+    for index, row in row_payloads:
+        errors = validate_row_with_rules(row, rules, context)
         if errors:
             invalid_count += 1
 

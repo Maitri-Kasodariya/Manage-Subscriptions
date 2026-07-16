@@ -174,10 +174,11 @@ export async function segregateNewRenewalExcel(files: File[]) {
   return response.data;
 }
 
-export async function validateExcelFile(file: File, validationType: ExcelValidationType) {
+export async function validateExcelFile(file: File, validationType: ExcelValidationType, enabledRuleIds?: string[]) {
   const formData = new FormData();
   formData.append('file', file);
   formData.append('import_type', validationType);
+  if (enabledRuleIds) formData.append('enabled_rule_ids', JSON.stringify(enabledRuleIds));
 
   const response = await api.post<ExcelValidationResponse>('/excel-validation/validate', formData, {
     headers: {
