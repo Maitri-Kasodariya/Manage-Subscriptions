@@ -4,6 +4,8 @@ import type {
   CenterCreate,
   ExcelImportRowsResponse,
   ExcelSegregationResponse,
+  ExcelValidationResponse,
+  ExcelValidationType,
   ImportCommitResponse,
   ImportCommitRow,
   HealthResponse,
@@ -165,6 +167,19 @@ export async function segregateNewRenewalExcel(files: File[]) {
   files.forEach((file) => formData.append('files', file));
 
   const response = await api.post<ExcelSegregationResponse>('/excel-management/new-renewal-segregation', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  return response.data;
+}
+
+export async function validateExcelFile(file: File, validationType: ExcelValidationType) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('import_type', validationType);
+
+  const response = await api.post<ExcelValidationResponse>('/excel-validation/validate', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },

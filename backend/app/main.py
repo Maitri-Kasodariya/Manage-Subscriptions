@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 import app.models
 from app.api.centers import router as centers_router
 from app.api.excel_management import router as excel_management_router
+from app.api.excel_validation import router as excel_validation_router
 from app.api.imports import router as imports_router
 from app.api.reports import router as reports_router
 from app.api.subscriptions import router as subscriptions_router
@@ -27,6 +28,7 @@ app.add_middleware(
 
 app.include_router(centers_router)
 app.include_router(excel_management_router)
+app.include_router(excel_validation_router)
 app.include_router(imports_router)
 app.include_router(reports_router)
 app.include_router(subscriptions_router)

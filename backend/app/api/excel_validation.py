@@ -1,0 +1,358 @@
+from __future__ import annotations
+from typing import Any, Literal, TypedDict
+
+import pandas as pd
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.api.imports import clean_cell_value, read_excel_file
+from app.database import get_db
+
+
+router = APIRouter(prefix="/excel-validation", tags=["excel-validation"])
+
+ExcelValidationType = Literal["new", "renew"]
+
+SUBSCRIPTION_TYPE_COLUMNS = (
+    "Subscription_Type",
+    "subscription_type",
+    "Subscription Type",
+    "subscription type",
+)
+
+
+class ValidationRule(TypedDict, total=False):
+    id: str
+    flow: ExcelValidationType
+    field: str
+    label: str
+    operation: str
+    expected_value: str
+    allowed_values: list[str]
+    country_field: str
+    database_table: str
+    database_column: str
+
+
+class ValidationError(TypedDict):
+    rule_id: str
+    field: str
+    message: str
+
+
+class ValidationContext(TypedDict):
+    valid_centers: set[str]
+
+
+ALLOWED_LANGUAGES = ["HINDI", "GUJRATI", "MARATHI", "ENGLISH"]
+INDIA_SUBSCRIPTION_YEARS = [1, 2, 3]
+OUT_OF_INDIA_SUBSCRIPTION_YEARS = [1]
+
+NEW_RULES: list[ValidationRule] = [
+    {
+        "id": "new_center_exists",
+        "flow": "new",
+        "field": "Center",
+        "label": "Center must exist in CenterMaster.Center",
+        "operation": "database_exists",
+        "database_table": "dbo.CenterMaster",
+        "database_column": "Center",
+    },
+    {
+        "id": "new_subscription_type_is_new",
+        "flow": "new",
+        "field": "Subscription_Type",
+        "label": "Subscription_Type must be NEW",
+        "operation": "excel_value_equals",
+        "expected_value": "NEW",
+    },
+    {
+        "id": "new_language_allowed",
+        "flow": "new",
+        "field": "Language",
+        "label": "Language must be HINDI, GUJRATI, MARATHI, or ENGLISH",
+        "operation": "excel_value_in",
+        "allowed_values": ALLOWED_LANGUAGES,
+    },
+    {
+        "id": "new_subscription_years_by_country",
+        "flow": "new",
+        "field": "Subscription_No_of_year",
+        "country_field": "Country",
+        "label": "Subscription_No_of_year must be 1, 2, or 3 for India and 1 outside India",
+        "operation": "excel_value_by_country",
+    },
+]
+
+RENEW_RULES: list[ValidationRule] = [
+    {
+        "id": "renew_center_exists",
+        "flow": "renew",
+        "field": "center",
+        "label": "center must exist in CenterMaster.Center",
+        "operation": "database_exists",
+        "database_table": "dbo.CenterMaster",
+        "database_column": "Center",
+    },
+    {
+        "id": "renew_subscription_type_is_renewal",
+        "flow": "renew",
+        "field": "Subscription_Type",
+        "label": "Subscription_Type must be RENEWAL",
+        "operation": "excel_value_equals",
+        "expected_value": "RENEWAL",
+    },
+    {
+        "id": "renew_language_allowed",
+        "flow": "renew",
+        "field": "language",
+        "label": "language must be HINDI, GUJRATI, MARATHI, or ENGLISH",
+        "operation": "excel_value_in",
+        "allowed_values": ALLOWED_LANGUAGES,
+    },
+    {
+        "id": "renew_subscription_years_by_country",
+        "flow": "renew",
+        "field": "NoOf",
+        "country_field": "Country",
+        "label": "NoOf must be 1, 2, or 3 for India and 1 outside India",
+        "operation": "excel_value_by_country",
+    },
+]
+
+
+def normalize_lookup_value(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    return str(value).strip().casefold()
+
+
+def row_to_payload(row: dict[str, Any]) -> dict[str, Any]:
+    return {str(key): clean_cell_value(value) for key, value in row.items()}
+
+
+def load_valid_centers(db: Session) -> set[str]:
+    rows = db.execute(text("SELECT [Center] FROM [dbo].[CenterMaster] WHERE [Center] IS NOT NULL")).scalars().all()
+    return {normalize_lookup_value(center) for center in rows if normalize_lookup_value(center)}
+
+
+def load_validation_context(db: Session) -> ValidationContext:
+    valid_centers = load_valid_centers(db)
+    if not valid_centers:
+        raise HTTPException(status_code=400, detail="No centers are available in CenterMaster")
+    return {"valid_centers": valid_centers}
+
+
+def error(rule: ValidationRule, message: str, field: str | None = None) -> ValidationError:
+    return {
+        "rule_id": rule["id"],
+        "field": field or rule["field"],
+        "message": message,
+    }
+
+
+def validate_center_exists(row: dict[str, Any], rule: ValidationRule, context: ValidationContext) -> list[ValidationError]:
+    center_column = rule["field"]
+    if center_column not in row:
+        return [error(rule, f"{center_column} column is required")]
+
+    center_value = normalize_lookup_value(row.get(center_column))
+    if not center_value:
+        return [error(rule, f"{center_column} is required")]
+
+    if center_value not in context["valid_centers"]:
+        return [error(rule, f"{center_column} '{row.get(center_column)}' is not present in CenterMaster")]
+
+    return []
+
+
+def find_subscription_type_column(row: dict[str, Any]) -> str | None:
+    for column in SUBSCRIPTION_TYPE_COLUMNS:
+        if column in row:
+            return column
+    return None
+
+
+def validate_subscription_type(row: dict[str, Any], rule: ValidationRule) -> list[ValidationError]:
+    expected_value = rule["expected_value"]
+    subscription_type_column = find_subscription_type_column(row)
+    if subscription_type_column is None:
+        return [error(rule, "Subscription_Type column is required")]
+
+    raw_value = row.get(subscription_type_column)
+    actual_value = normalize_lookup_value(raw_value)
+    if not actual_value:
+        return [error(rule, "Subscription_Type is required", subscription_type_column)]
+
+    if actual_value != expected_value.casefold():
+        return [
+            error(
+                rule,
+                f"Subscription_Type must be {expected_value}; found '{raw_value}' in Excel",
+                subscription_type_column,
+            )
+        ]
+
+    return []
+
+
+def validate_value_in_allowed_list(row: dict[str, Any], rule: ValidationRule) -> list[ValidationError]:
+    field = rule["field"]
+    allowed_values = rule["allowed_values"]
+    if field not in row:
+        return [error(rule, f"{field} column is required")]
+
+    raw_value = row.get(field)
+    actual_value = normalize_lookup_value(raw_value)
+    if not actual_value:
+        return [error(rule, f"{field} is required")]
+
+    allowed_lookup = {value.casefold() for value in allowed_values}
+    if actual_value not in allowed_lookup:
+        return [
+            error(
+                rule,
+                f"{field} must be one of {', '.join(allowed_values)}; found '{raw_value}' in Excel",
+            )
+        ]
+
+    return []
+
+
+def parse_subscription_year(value: Any) -> int | None:
+    if value is None or pd.isna(value):
+        return None
+
+    if isinstance(value, bool):
+        return None
+
+    if isinstance(value, int):
+        return value
+
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+
+    text_value = str(value).strip()
+    if not text_value.replace(".", "", 1).isdigit():
+        return None
+
+    parsed_value = float(text_value)
+    return int(parsed_value) if parsed_value.is_integer() else None
+
+
+def validate_subscription_years_by_country(row: dict[str, Any], rule: ValidationRule) -> list[ValidationError]:
+    year_field = rule["field"]
+    country_field = rule["country_field"]
+
+    if country_field not in row:
+        return [error(rule, f"{country_field} column is required", country_field)]
+    if year_field not in row:
+        return [error(rule, f"{year_field} column is required", year_field)]
+
+    raw_country = row.get(country_field)
+    country = normalize_lookup_value(raw_country)
+    if not country:
+        return [error(rule, f"{country_field} is required", country_field)]
+
+    raw_year = row.get(year_field)
+    subscription_year = parse_subscription_year(raw_year)
+    if subscription_year is None:
+        return [error(rule, f"{year_field} must be numeric only; found '{raw_year}' in Excel", year_field)]
+
+    is_india = country == "india"
+    allowed_years = INDIA_SUBSCRIPTION_YEARS if is_india else OUT_OF_INDIA_SUBSCRIPTION_YEARS
+    if subscription_year not in allowed_years:
+        country_scope = "India" if is_india else "outside India"
+        return [
+            error(
+                rule,
+                f"{year_field} must be one of {', '.join(str(year) for year in allowed_years)} for {country_scope}; "
+                f"found '{raw_year}' with Country '{raw_country}' in Excel",
+                year_field,
+            )
+        ]
+
+    return []
+
+
+def validate_new_row(row: dict[str, Any], context: ValidationContext) -> list[ValidationError]:
+    return [
+        *validate_center_exists(row, NEW_RULES[0], context),
+        *validate_subscription_type(row, NEW_RULES[1]),
+        *validate_value_in_allowed_list(row, NEW_RULES[2]),
+        *validate_subscription_years_by_country(row, NEW_RULES[3]),
+    ]
+
+
+def validate_renew_row(row: dict[str, Any], context: ValidationContext) -> list[ValidationError]:
+    return [
+        *validate_center_exists(row, RENEW_RULES[0], context),
+        *validate_subscription_type(row, RENEW_RULES[1]),
+        *validate_value_in_allowed_list(row, RENEW_RULES[2]),
+        *validate_subscription_years_by_country(row, RENEW_RULES[3]),
+    ]
+
+
+def rules_for_type(import_type: ExcelValidationType) -> list[ValidationRule]:
+    if import_type == "new":
+        return NEW_RULES
+    if import_type == "renew":
+        return RENEW_RULES
+    raise HTTPException(status_code=422, detail="Validation type must be new or renew")
+
+
+def validate_row_for_type(
+    import_type: ExcelValidationType,
+    row: dict[str, Any],
+    context: ValidationContext,
+) -> list[ValidationError]:
+    if import_type == "new":
+        return validate_new_row(row, context)
+    if import_type == "renew":
+        return validate_renew_row(row, context)
+    raise HTTPException(status_code=422, detail="Validation type must be new or renew")
+
+
+@router.post("/validate")
+async def validate_excel(
+    import_type: ExcelValidationType = Form(...),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    content = await file.read()
+    dataframe = read_excel_file(file, content)
+    columns = [str(column) for column in dataframe.columns.tolist()]
+    rules = rules_for_type(import_type)
+    context = load_validation_context(db)
+
+    rows: list[dict[str, Any]] = []
+    invalid_count = 0
+    for index, raw_row in enumerate(dataframe.to_dict(orient="records"), start=2):
+        row = row_to_payload(raw_row)
+        errors = validate_row_for_type(import_type, row, context)
+        if errors:
+            invalid_count += 1
+
+        rows.append(
+            {
+                "row_number": index,
+                "values": row,
+                "errors": errors,
+                "error_messages": [validation_error["message"] for validation_error in errors],
+                "has_error": bool(errors),
+            }
+        )
+
+    return {
+        "filename": file.filename,
+        "validation_type": import_type,
+        "columns": columns,
+        "rows": rows,
+        "summary": {
+            "total_rows": len(rows),
+            "valid_rows": len(rows) - invalid_count,
+            "invalid_rows": invalid_count,
+            "rules": rules,
+        },
+    }

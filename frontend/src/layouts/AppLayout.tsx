@@ -5,6 +5,7 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import GridOnIcon from '@mui/icons-material/GridOn';
 import MenuIcon from '@mui/icons-material/Menu';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import RuleIcon from '@mui/icons-material/Rule';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   AppBar,
@@ -26,6 +27,7 @@ export type AppPage =
   | 'subscriptions'
   | 'subscription-import'
   | 'renewal-import'
+  | 'excel-validation'
   | 'excel-management'
   | 'report-generation'
   | 'create-center'
@@ -47,6 +49,7 @@ const navigationItems: NavigationItem[] = [
   { id: 'subscriptions', label: 'Subscriptions', icon: <AssessmentIcon /> },
   { id: 'subscription-import', label: 'Subscription Import', icon: <UploadFileIcon /> },
   { id: 'renewal-import', label: 'Renewal Import', icon: <CompareArrowsIcon /> },
+  { id: 'excel-validation', label: 'Excel Validation', icon: <RuleIcon /> },
   { id: 'excel-management', label: 'Excel Management', icon: <GridOnIcon /> },
   { id: 'report-generation', label: 'Report Generation', icon: <PictureAsPdfIcon /> },
 ];
@@ -57,6 +60,7 @@ const pageLabels: Record<AppPage, string> = {
   subscriptions: 'Subscriptions',
   'subscription-import': 'Subscription Import',
   'renewal-import': 'Renewal Import',
+  'excel-validation': 'Excel Validation',
   'excel-management': 'Excel Management',
   'report-generation': 'Report Generation',
   'create-center': 'Create Center',

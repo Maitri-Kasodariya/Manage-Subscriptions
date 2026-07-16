@@ -54,6 +54,48 @@ export type ExcelSegregationResponse = {
   skipped_rows: ExcelPreviewRow[];
 };
 
+export type ExcelValidationType = 'new' | 'renew';
+
+export type ExcelValidationRule = {
+  id: string;
+  flow: ExcelValidationType;
+  field: string;
+  label: string;
+  operation: string;
+  expected_value?: string;
+  allowed_values?: string[];
+  country_field?: string;
+  database_table?: string;
+  database_column?: string;
+};
+
+export type ExcelValidationError = {
+  rule_id: string;
+  field: string;
+  message: string;
+};
+
+export type ExcelValidationRow = {
+  row_number: number;
+  values: ExcelPreviewRow;
+  errors: ExcelValidationError[];
+  error_messages: string[];
+  has_error: boolean;
+};
+
+export type ExcelValidationResponse = {
+  filename: string;
+  validation_type: ExcelValidationType;
+  columns: string[];
+  rows: ExcelValidationRow[];
+  summary: {
+    total_rows: number;
+    valid_rows: number;
+    invalid_rows: number;
+    rules: ExcelValidationRule[];
+  };
+};
+
 export type ImportCommitRow = {
   row_number: number;
   status: 'New' | 'Renewal';

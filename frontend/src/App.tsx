@@ -4,6 +4,7 @@ import Centers from './pages/Centers';
 import CreateRecord from './pages/CreateRecord';
 import Dashboard from './pages/Dashboard';
 import ExcelManagement from './pages/ExcelManagement';
+import ExcelValidation from './pages/ExcelValidation';
 import ReportGeneration from './pages/ReportGeneration';
 import RenewalImport from './pages/RenewalImport';
 import SubscriptionImport from './pages/SubscriptionImport';
@@ -18,6 +19,7 @@ export default function App() {
       'subscriptions',
       'subscription-import',
       'renewal-import',
+      'excel-validation',
       'excel-management',
       'report-generation',
       'create-center',
@@ -48,6 +50,8 @@ export default function App() {
         return <SubscriptionImport />;
       case 'renewal-import':
         return <RenewalImport />;
+      case 'excel-validation':
+        return <ExcelValidation />;
       case 'excel-management':
         return <ExcelManagement />;
       case 'report-generation':

@@ -1,0 +1,363 @@
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import UploadFileIcon from '@mui/icons-material/UploadFile';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  FormControl,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from '@mui/material';
+import { useMemo, useState } from 'react';
+import PageHeader from '../components/PageHeader';
+import { getApiErrorMessage, validateExcelFile } from '../services/api';
+import type { ExcelValidationResponse, ExcelValidationRule, ExcelValidationType } from '../types/api';
+
+function displayValue(value: unknown) {
+  if (value === null || value === undefined || value === '') return '';
+  return String(value);
+}
+
+function operationLabel(operation: string) {
+  if (operation === 'database_exists') return 'DB exists';
+  if (operation === 'excel_value_equals') return 'Excel value';
+  if (operation === 'excel_value_in') return 'Allowed values';
+  if (operation === 'excel_value_by_country') return 'Country rule';
+  if (operation === 'equals') return 'Equals';
+  return operation;
+}
+
+const stickyErrorCellSx = {
+  position: 'sticky',
+  right: 0,
+  minWidth: 320,
+  maxWidth: 420,
+  borderLeft: '1px solid',
+  borderLeftColor: 'divider',
+};
+
+const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> = {
+  new: [
+    {
+      id: 'new_center_exists',
+      flow: 'new',
+      field: 'Center',
+      label: 'Center must exist in CenterMaster.Center',
+      operation: 'database_exists',
+      database_table: 'dbo.CenterMaster',
+      database_column: 'Center',
+    },
+    {
+      id: 'new_subscription_type_is_new',
+      flow: 'new',
+      field: 'Subscription_Type',
+      label: 'Subscription_Type must be NEW',
+      operation: 'excel_value_equals',
+      expected_value: 'NEW',
+    },
+    {
+      id: 'new_language_allowed',
+      flow: 'new',
+      field: 'Language',
+      label: 'Language must be HINDI, GUJRATI, MARATHI, or ENGLISH',
+      operation: 'excel_value_in',
+      allowed_values: ['HINDI', 'GUJRATI', 'MARATHI', 'ENGLISH'],
+    },
+    {
+      id: 'new_subscription_years_by_country',
+      flow: 'new',
+      field: 'Subscription_No_of_year',
+      label: 'Subscription_No_of_year must be 1, 2, or 3 for India and 1 outside India',
+      operation: 'excel_value_by_country',
+      country_field: 'Country',
+    },
+  ],
+  renew: [
+    {
+      id: 'renew_center_exists',
+      flow: 'renew',
+      field: 'center',
+      label: 'center must exist in CenterMaster.Center',
+      operation: 'database_exists',
+      database_table: 'dbo.CenterMaster',
+      database_column: 'Center',
+    },
+    {
+      id: 'renew_subscription_type_is_renewal',
+      flow: 'renew',
+      field: 'Subscription_Type',
+      label: 'Subscription_Type must be RENEWAL',
+      operation: 'excel_value_equals',
+      expected_value: 'RENEWAL',
+    },
+    {
+      id: 'renew_language_allowed',
+      flow: 'renew',
+      field: 'language',
+      label: 'language must be HINDI, GUJRATI, MARATHI, or ENGLISH',
+      operation: 'excel_value_in',
+      allowed_values: ['HINDI', 'GUJRATI', 'MARATHI', 'ENGLISH'],
+    },
+    {
+      id: 'renew_subscription_years_by_country',
+      flow: 'renew',
+      field: 'NoOf',
+      label: 'NoOf must be 1, 2, or 3 for India and 1 outside India',
+      operation: 'excel_value_by_country',
+      country_field: 'Country',
+    },
+  ],
+};
+
+export default function ExcelValidation() {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [validationType, setValidationType] = useState<ExcelValidationType>('new');
+  const [result, setResult] = useState<ExcelValidationResponse | null>(null);
+  const [resolvedRows, setResolvedRows] = useState<Set<number>>(new Set());
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const errorRows = useMemo(() => result?.rows.filter((row) => row.has_error) ?? [], [result]);
+  const resolvedErrorCount = useMemo(
+    () => errorRows.filter((row) => resolvedRows.has(row.row_number)).length,
+    [errorRows, resolvedRows],
+  );
+  const openErrorCount = errorRows.length - resolvedErrorCount;
+  const visibleRules = result?.summary.rules ?? validationRulesByType[validationType];
+
+  function handleFileChange(fileList: FileList | null) {
+    setSelectedFile(fileList?.[0] ?? null);
+    setResult(null);
+    setResolvedRows(new Set());
+    setMessage(null);
+    setError(null);
+  }
+
+  async function handleValidate() {
+    if (!selectedFile) {
+      setError('Choose an Excel file first.');
+      return;
+    }
+
+    setLoading(true);
+    setResult(null);
+    setResolvedRows(new Set());
+    setMessage(null);
+    setError(null);
+
+    try {
+      const response = await validateExcelFile(selectedFile, validationType);
+      setResult(response);
+      setMessage(
+        `Validated ${response.summary.total_rows} rows. ${response.summary.invalid_rows} rows need attention.`,
+      );
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to validate Excel file'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function toggleResolved(rowNumber: number) {
+    setResolvedRows((current) => {
+      const next = new Set(current);
+      if (next.has(rowNumber)) {
+        next.delete(rowNumber);
+      } else {
+        next.add(rowNumber);
+      }
+      return next;
+    });
+  }
+
+  return (
+    <Stack spacing={2}>
+      <PageHeader
+        title="Excel Validation"
+        subtitle="Upload a new or renewal Excel file and review row-level validation results."
+      />
+
+      {loading && <LinearProgress />}
+      {message && <Alert severity="success">{message}</Alert>}
+      {error && <Alert severity="error">{error}</Alert>}
+
+      <Paper variant="outlined" sx={{ p: 2, borderRadius: 1 }}>
+        <Stack spacing={2}>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }}>
+            <Button component="label" variant="outlined" startIcon={<UploadFileIcon />}>
+              Choose Excel
+              <input hidden type="file" accept=".xlsx,.xls" onChange={(event) => handleFileChange(event.target.files)} />
+            </Button>
+
+            <FormControl size="small" sx={{ minWidth: 180 }}>
+              <InputLabel id="excel-validation-type-label">Type</InputLabel>
+              <Select
+                labelId="excel-validation-type-label"
+                label="Type"
+                value={validationType}
+                onChange={(event) => setValidationType(event.target.value as ExcelValidationType)}
+              >
+                <MenuItem value="new">New</MenuItem>
+                <MenuItem value="renew">Renew</MenuItem>
+              </Select>
+            </FormControl>
+
+            <Button variant="contained" onClick={handleValidate} disabled={!selectedFile || loading}>
+              Validate
+            </Button>
+
+            <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, wordBreak: 'break-word' }}>
+              {selectedFile ? selectedFile.name : 'No file selected'}
+            </Typography>
+          </Stack>
+
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>
+              Validation Rules
+            </Typography>
+            <Stack spacing={1}>
+              {visibleRules.map((rule, index) => (
+                <Stack
+                  key={rule.id}
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1}
+                  alignItems={{ sm: 'center' }}
+                  sx={{ py: 0.5 }}
+                >
+                  <Chip size="small" label={index + 1} sx={{ width: 32 }} />
+                  <Typography variant="body2" sx={{ flexGrow: 1 }}>
+                    {rule.label}
+                  </Typography>
+                  <Chip size="small" variant="outlined" label={operationLabel(rule.operation)} />
+                </Stack>
+              ))}
+            </Stack>
+          </Box>
+        </Stack>
+      </Paper>
+
+      {result && (
+        <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>
+          <Box sx={{ p: 2 }}>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }}>
+              <Chip label={`File: ${result.filename}`} />
+              <Chip label={`Type: ${result.validation_type === 'new' ? 'New' : 'Renew'}`} />
+              <Chip color="success" label={`Valid: ${result.summary.valid_rows}`} />
+              <Chip color={openErrorCount > 0 ? 'error' : 'success'} label={`Open Errors: ${openErrorCount}`} />
+              <Chip color={resolvedErrorCount > 0 ? 'primary' : 'default'} label={`Resolved: ${resolvedErrorCount}`} />
+              <Chip label={`Columns: ${result.columns.length}`} />
+            </Stack>
+            <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap' }}>
+              {result.summary.rules.map((rule) => (
+                <Chip key={rule.id} size="small" variant="outlined" label={operationLabel(rule.operation)} />
+              ))}
+            </Stack>
+          </Box>
+
+          <TableContainer sx={{ maxHeight: 620, overflow: 'auto' }}>
+            <Table stickyHeader size="small" sx={{ minWidth: Math.max(960, result.columns.length * 150 + 420) }}>
+              <TableHead>
+                <TableRow>
+                  <TableCell sx={{ minWidth: 88 }}>Row</TableCell>
+                  {result.columns.map((column) => (
+                    <TableCell key={column} sx={{ minWidth: 150 }}>
+                      {column}
+                    </TableCell>
+                  ))}
+                  <TableCell
+                    sx={{
+                      ...stickyErrorCellSx,
+                      bgcolor: 'background.paper',
+                      zIndex: 4,
+                      fontWeight: 600,
+                    }}
+                  >
+                    Error
+                  </TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {result.rows.map((row) => {
+                  const isResolved = resolvedRows.has(row.row_number);
+                  const hasOpenError = row.has_error && !isResolved;
+                  return (
+                    <TableRow
+                      key={row.row_number}
+                      hover
+                      sx={{
+                        bgcolor: hasOpenError ? '#fff1f0' : isResolved ? '#edf7ed' : undefined,
+                        '&:hover': {
+                          bgcolor: hasOpenError ? '#ffdedb' : isResolved ? '#dff0df' : undefined,
+                        },
+                      }}
+                    >
+                      <TableCell>{row.row_number}</TableCell>
+                      {result.columns.map((column) => (
+                        <TableCell key={column}>{displayValue(row.values[column])}</TableCell>
+                      ))}
+                      <TableCell
+                        sx={{
+                          ...stickyErrorCellSx,
+                          bgcolor: hasOpenError ? '#fff1f0' : isResolved ? '#edf7ed' : 'background.paper',
+                          zIndex: 2,
+                        }}
+                      >
+                        <Stack spacing={1}>
+                          <Stack direction="row" spacing={1} alignItems="center">
+                            {row.has_error ? (
+                              <Chip
+                                size="small"
+                                color={isResolved ? 'success' : 'error'}
+                                icon={isResolved ? <CheckCircleIcon /> : <ErrorOutlineIcon />}
+                                label={isResolved ? 'Resolved' : 'Error'}
+                              />
+                            ) : (
+                              <Chip size="small" color="success" icon={<CheckCircleIcon />} label="Valid" />
+                            )}
+                            {row.has_error && (
+                              <Button size="small" variant="outlined" onClick={() => toggleResolved(row.row_number)}>
+                                {isResolved ? 'Reopen' : 'Mark Resolved'}
+                              </Button>
+                            )}
+                          </Stack>
+                          {row.errors.length > 0 && (
+                            <Stack spacing={0.5}>
+                              {row.errors.map((validationError) => (
+                                <Box key={`${row.row_number}-${validationError.rule_id}`}>
+                                  <Typography variant="caption" color="text.secondary">
+                                    {validationError.field}
+                                  </Typography>
+                                  <Typography variant="body2" sx={{ whiteSpace: 'normal' }}>
+                                    {validationError.message}
+                                  </Typography>
+                                </Box>
+                              ))}
+                            </Stack>
+                          )}
+                        </Stack>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+      )}
+    </Stack>
+  );
+}
