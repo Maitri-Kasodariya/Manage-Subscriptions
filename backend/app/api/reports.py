@@ -23,10 +23,15 @@ from app.database import get_db
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
-PAGE_SIZE = landscape(A4)
-PAGE_WIDTH, PAGE_HEIGHT = PAGE_SIZE
-LABEL_PAGE_SIZE = A4
-LABEL_PAGE_WIDTH, LABEL_PAGE_HEIGHT = LABEL_PAGE_SIZE
+# Report page sizes are in PDF points.
+# Change these constants to adjust generated PDF page dimensions.
+LISTING_REPORT_PAGE_WIDTH, LISTING_REPORT_PAGE_HEIGHT = landscape(A4)
+SUMMARY_REPORT_PAGE_WIDTH, SUMMARY_REPORT_PAGE_HEIGHT = 1008, 612
+LABEL_REPORT_PAGE_WIDTH, LABEL_REPORT_PAGE_HEIGHT = A4
+
+LISTING_REPORT_PAGE_SIZE = (LISTING_REPORT_PAGE_WIDTH, LISTING_REPORT_PAGE_HEIGHT)
+SUMMARY_REPORT_PAGE_SIZE = (SUMMARY_REPORT_PAGE_WIDTH, SUMMARY_REPORT_PAGE_HEIGHT)
+LABEL_REPORT_PAGE_SIZE = (LABEL_REPORT_PAGE_WIDTH, LABEL_REPORT_PAGE_HEIGHT)
 LABEL_WIDTH = 63.5 * mm
 LABEL_HEIGHT = 46.6 * mm
 LABEL_PRINT_INSET = 1.4 * mm
@@ -47,8 +52,8 @@ OS_SUMMARY_ROWS_PER_PAGE = 15
 LABELS_PER_PAGE = 18
 LABEL_COLUMNS = 3
 LABEL_ROWS = 6
-LABEL_GAP_X = (LABEL_PAGE_WIDTH - (LABEL_COLUMNS * LABEL_WIDTH)) / (LABEL_COLUMNS + 1)
-LABEL_GAP_Y = (LABEL_PAGE_HEIGHT - (LABEL_ROWS * LABEL_HEIGHT)) / (LABEL_ROWS + 1)
+LABEL_GAP_X = (LABEL_REPORT_PAGE_WIDTH - (LABEL_COLUMNS * LABEL_WIDTH)) / (LABEL_COLUMNS + 1)
+LABEL_GAP_Y = (LABEL_REPORT_PAGE_HEIGHT - (LABEL_ROWS * LABEL_HEIGHT)) / (LABEL_ROWS + 1)
 OS_LABEL_COLUMNS = 2
 OS_LABEL_ROWS = 6
 OS_LABELS_PER_PAGE = OS_LABEL_COLUMNS * OS_LABEL_ROWS
@@ -58,8 +63,12 @@ OS_LABEL_WIDTH = 97 * mm
 OS_LABEL_HEIGHT = 42 * mm
 OS_LABEL_GAP_X = 4 * mm
 OS_LABEL_GAP_Y = 2 * mm
-OS_LABEL_MARGIN_X = (LABEL_PAGE_WIDTH - (OS_LABEL_COLUMNS * OS_LABEL_SLOT_WIDTH) - OS_LABEL_GAP_X) / 2
-OS_LABEL_MARGIN_Y = (LABEL_PAGE_HEIGHT - (OS_LABEL_ROWS * OS_LABEL_SLOT_HEIGHT) - (OS_LABEL_GAP_Y * (OS_LABEL_ROWS - 1))) / 2
+OS_LABEL_MARGIN_X = (LABEL_REPORT_PAGE_WIDTH - (OS_LABEL_COLUMNS * OS_LABEL_SLOT_WIDTH) - OS_LABEL_GAP_X) / 2
+OS_LABEL_MARGIN_Y = (
+    LABEL_REPORT_PAGE_HEIGHT
+    - (OS_LABEL_ROWS * OS_LABEL_SLOT_HEIGHT)
+    - (OS_LABEL_GAP_Y * (OS_LABEL_ROWS - 1))
+) / 2
 POST_LABEL_COLUMNS = 2
 POST_LABEL_ROWS = 6
 POST_LABELS_PER_PAGE = POST_LABEL_COLUMNS * POST_LABEL_ROWS
@@ -69,9 +78,9 @@ POST_LABEL_WIDTH = 97 * mm
 POST_LABEL_HEIGHT = 42 * mm
 POST_LABEL_GAP_X = 4 * mm
 POST_LABEL_GAP_Y = 2 * mm
-POST_LABEL_MARGIN_X = (LABEL_PAGE_WIDTH - (POST_LABEL_COLUMNS * POST_LABEL_SLOT_WIDTH) - POST_LABEL_GAP_X) / 2
+POST_LABEL_MARGIN_X = (LABEL_REPORT_PAGE_WIDTH - (POST_LABEL_COLUMNS * POST_LABEL_SLOT_WIDTH) - POST_LABEL_GAP_X) / 2
 POST_LABEL_MARGIN_Y = (
-    LABEL_PAGE_HEIGHT
+    LABEL_REPORT_PAGE_HEIGHT
     - (POST_LABEL_ROWS * POST_LABEL_SLOT_HEIGHT)
     - (POST_LABEL_GAP_Y * (POST_LABEL_ROWS - 1))
 ) / 2
@@ -669,7 +678,7 @@ def draw_center_page(
     page_number: int,
     total_pages: int,
 ) -> None:
-    pdf.setPageSize(PAGE_SIZE)
+    pdf.setPageSize(LISTING_REPORT_PAGE_SIZE)
     pdf.setStrokeColor(colors.black)
     pdf.setLineWidth(0.8)
 
@@ -680,8 +689,8 @@ def draw_center_page(
     abb_counts = Counter(clean_text(row.get("AbbL")) or "Blank" for row in all_center_rows)
 
     x_left = LEFT_MARGIN
-    x_right = PAGE_WIDTH - RIGHT_MARGIN
-    y_top = PAGE_HEIGHT - TOP_MARGIN
+    x_right = LISTING_REPORT_PAGE_WIDTH - RIGHT_MARGIN
+    y_top = LISTING_REPORT_PAGE_HEIGHT - TOP_MARGIN
 
     count_y = y_top - 4
     count_labels = DEFAULT_ABBL_LABELS + sorted(
@@ -698,10 +707,18 @@ def draw_center_page(
     draw_text(pdf, x_left + 10, count_y - 2, "Total:-", size=10, bold=True)
     draw_text(pdf, x_left + 82, count_y - 2, str(len(all_center_rows)), size=10)
 
-    draw_text(pdf, PAGE_WIDTH / 2, y_top - 46, "!!! JAI BABA SWAMI !!!", size=12, bold=True, align="center")
     draw_text(
         pdf,
-        PAGE_WIDTH / 2,
+        LISTING_REPORT_PAGE_WIDTH / 2,
+        y_top - 46,
+        "!!! JAI BABA SWAMI !!!",
+        size=12,
+        bold=True,
+        align="center",
+    )
+    draw_text(
+        pdf,
+        LISTING_REPORT_PAGE_WIDTH / 2,
         y_top - 72,
         f"MadhuChaitanya Subscriber's list - {report_period.upper()}",
         size=13,
@@ -1055,18 +1072,18 @@ def draw_hand_delivery_page(
     page_number: int,
     total_pages: int,
 ) -> None:
-    pdf.setPageSize(PAGE_SIZE)
+    pdf.setPageSize(SUMMARY_REPORT_PAGE_SIZE)
     pdf.setStrokeColor(colors.black)
     pdf.setFillColor(colors.black)
 
     x_left = LEFT_MARGIN
-    x_right = PAGE_WIDTH - RIGHT_MARGIN
-    y_top = PAGE_HEIGHT - TOP_MARGIN
+    x_right = SUMMARY_REPORT_PAGE_WIDTH - RIGHT_MARGIN
+    y_top = SUMMARY_REPORT_PAGE_HEIGHT - TOP_MARGIN
 
     draw_text(pdf, x_left, y_top - 8, format_generated_date(generated_date), size=8)
     draw_text(
         pdf,
-        PAGE_WIDTH / 2,
+        SUMMARY_REPORT_PAGE_WIDTH / 2,
         y_top - 8,
         f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
         size=10,
@@ -1195,19 +1212,19 @@ def draw_courier_summary_page(
     page_number: int,
     total_pages: int,
 ) -> None:
-    pdf.setPageSize(PAGE_SIZE)
+    pdf.setPageSize(SUMMARY_REPORT_PAGE_SIZE)
     pdf.setStrokeColor(colors.black)
     pdf.setFillColor(colors.black)
 
     x_left = LEFT_MARGIN
-    x_right = PAGE_WIDTH - RIGHT_MARGIN
-    y_top = PAGE_HEIGHT - TOP_MARGIN
+    x_right = SUMMARY_REPORT_PAGE_WIDTH - RIGHT_MARGIN
+    y_top = SUMMARY_REPORT_PAGE_HEIGHT - TOP_MARGIN
 
-    draw_text(pdf, PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=9, bold=True, align="center")
+    draw_text(pdf, SUMMARY_REPORT_PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=9, bold=True, align="center")
     draw_text(pdf, x_left, y_top - 14, format_generated_date(generated_date), size=8)
     draw_text(
         pdf,
-        PAGE_WIDTH / 2,
+        SUMMARY_REPORT_PAGE_WIDTH / 2,
         y_top - 14,
         f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
         size=10,
@@ -1345,19 +1362,19 @@ def draw_post_summary_page(
     page_number: int,
     total_pages: int,
 ) -> None:
-    pdf.setPageSize(PAGE_SIZE)
+    pdf.setPageSize(SUMMARY_REPORT_PAGE_SIZE)
     pdf.setStrokeColor(colors.black)
     pdf.setFillColor(colors.black)
 
     x_left = LEFT_MARGIN
-    x_right = PAGE_WIDTH - RIGHT_MARGIN
-    y_top = PAGE_HEIGHT - TOP_MARGIN
+    x_right = SUMMARY_REPORT_PAGE_WIDTH - RIGHT_MARGIN
+    y_top = SUMMARY_REPORT_PAGE_HEIGHT - TOP_MARGIN
 
-    draw_text(pdf, PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=10, bold=True, align="center")
+    draw_text(pdf, SUMMARY_REPORT_PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=10, bold=True, align="center")
     draw_text(pdf, x_left, y_top - 16, format_generated_date(generated_date), size=8)
     draw_text(
         pdf,
-        PAGE_WIDTH / 2,
+        SUMMARY_REPORT_PAGE_WIDTH / 2,
         y_top - 16,
         f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
         size=10,
@@ -1484,19 +1501,19 @@ def draw_os_summary_page(
     page_number: int,
     total_pages: int,
 ) -> None:
-    pdf.setPageSize(PAGE_SIZE)
+    pdf.setPageSize(SUMMARY_REPORT_PAGE_SIZE)
     pdf.setStrokeColor(colors.black)
     pdf.setFillColor(colors.black)
 
     x_left = LEFT_MARGIN
-    x_right = PAGE_WIDTH - RIGHT_MARGIN
-    y_top = PAGE_HEIGHT - TOP_MARGIN
+    x_right = SUMMARY_REPORT_PAGE_WIDTH - RIGHT_MARGIN
+    y_top = SUMMARY_REPORT_PAGE_HEIGHT - TOP_MARGIN
 
-    draw_text(pdf, PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=10, bold=True, align="center")
+    draw_text(pdf, SUMMARY_REPORT_PAGE_WIDTH / 2, y_top + 4, "!!! JAI BABA SWAMI !!!", size=10, bold=True, align="center")
     draw_text(pdf, x_left - 20, y_top - 16, format_generated_date(generated_date), size=8)
     draw_text(
         pdf,
-        PAGE_WIDTH / 2,
+        SUMMARY_REPORT_PAGE_WIDTH / 2,
         y_top - 16,
         f"MADHUCHAITANYA SUMMARY LIST {report_period.upper()}",
         size=10,
@@ -1647,7 +1664,7 @@ def build_center_labels_pdf(
         raise HTTPException(status_code=404, detail="No valid subscription records found for these filters.")
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=LABEL_PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=LABEL_REPORT_PAGE_SIZE)
 
     for index, row in enumerate(subscriptions):
         slot = index % LABELS_PER_PAGE
@@ -1656,7 +1673,12 @@ def build_center_labels_pdf(
         column = slot % LABEL_COLUMNS
         row_index = slot // LABEL_COLUMNS
         slot_x = LABEL_GAP_X + column * (LABEL_WIDTH + LABEL_GAP_X)
-        slot_y = LABEL_PAGE_HEIGHT - LABEL_GAP_Y - LABEL_HEIGHT - row_index * (LABEL_HEIGHT + LABEL_GAP_Y)
+        slot_y = (
+            LABEL_REPORT_PAGE_HEIGHT
+            - LABEL_GAP_Y
+            - LABEL_HEIGHT
+            - row_index * (LABEL_HEIGHT + LABEL_GAP_Y)
+        )
         draw_subscription_label(
             pdf,
             row,
@@ -1687,7 +1709,7 @@ def build_center_listing_pdf(
     grouped_subscriptions = group_subscriptions_by_center(centers, subscriptions)
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=LISTING_REPORT_PAGE_SIZE)
     rendered_centers = 0
 
     for center in centers:
@@ -1757,7 +1779,7 @@ def build_hand_delivery_pdf(
         )
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=SUMMARY_REPORT_PAGE_SIZE)
     row_chunks = chunks(report_rows, HAND_DELIVERY_ROWS_PER_PAGE)
     total_pages = len(row_chunks)
     for page_index, page_rows in enumerate(row_chunks, start=1):
@@ -1813,7 +1835,7 @@ def build_courier_summary_pdf(
         )
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=SUMMARY_REPORT_PAGE_SIZE)
     row_chunks = chunks(report_rows, COURIER_SUMMARY_ROWS_PER_PAGE)
     total_pages = len(row_chunks)
     for page_index, page_rows in enumerate(row_chunks, start=1):
@@ -1868,7 +1890,7 @@ def build_post_summary_pdf(
         )
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=SUMMARY_REPORT_PAGE_SIZE)
     row_chunks = chunks(report_rows, POST_SUMMARY_ROWS_PER_PAGE)
     total_pages = len(row_chunks)
     for page_index, page_rows in enumerate(row_chunks, start=1):
@@ -1898,7 +1920,7 @@ def build_post_labels_pdf(
         raise HTTPException(status_code=404, detail="No post label records found for these filters.")
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=LABEL_PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=LABEL_REPORT_PAGE_SIZE)
 
     for index, row in enumerate(subscriptions):
         slot = index % POST_LABELS_PER_PAGE
@@ -1912,7 +1934,7 @@ def build_post_labels_pdf(
             + ((POST_LABEL_SLOT_WIDTH - POST_LABEL_WIDTH) / 2)
         )
         slot_y = (
-            LABEL_PAGE_HEIGHT
+            LABEL_REPORT_PAGE_HEIGHT
             - POST_LABEL_MARGIN_Y
             - POST_LABEL_SLOT_HEIGHT
             - row_index * (POST_LABEL_SLOT_HEIGHT + POST_LABEL_GAP_Y)
@@ -1960,7 +1982,7 @@ def build_os_summary_pdf(
         )
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=SUMMARY_REPORT_PAGE_SIZE)
     row_chunks = chunks(report_rows, OS_SUMMARY_ROWS_PER_PAGE)
     total_pages = len(row_chunks)
     for page_index, page_rows in enumerate(row_chunks, start=1):
@@ -1990,7 +2012,7 @@ def build_os_labels_pdf(
         raise HTTPException(status_code=404, detail="No OS label records found for these filters.")
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=LABEL_PAGE_SIZE)
+    pdf = canvas.Canvas(buffer, pagesize=LABEL_REPORT_PAGE_SIZE)
 
     for index, row in enumerate(subscriptions):
         slot = index % OS_LABELS_PER_PAGE
@@ -2004,7 +2026,7 @@ def build_os_labels_pdf(
             + ((OS_LABEL_SLOT_WIDTH - OS_LABEL_WIDTH) / 2)
         )
         slot_y = (
-            LABEL_PAGE_HEIGHT
+            LABEL_REPORT_PAGE_HEIGHT
             - OS_LABEL_MARGIN_Y
             - OS_LABEL_SLOT_HEIGHT
             - row_index * (OS_LABEL_SLOT_HEIGHT + OS_LABEL_GAP_Y)
