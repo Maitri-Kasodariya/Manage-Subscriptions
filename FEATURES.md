@@ -168,7 +168,7 @@ New validation rules:
 - Mandatory fields are filled.
 - `Center` exists in `CenterMaster.Center`.
 - `Subscription_Type` is `NEW`.
-- `Language` is one of `HINDI`, `GUJRATI`, `MARATHI`, `ENGLISH`.
+- `Language` is one of `HINDI`, `GUJARATI`, `MARATHI`, `ENGLISH`.
 - `Subscription_No_of_year` is numeric and valid for the row country.
 
 Renew validation rules:
@@ -177,7 +177,7 @@ Renew validation rules:
 - `subscription_no` exists in `Subscription_New.Subscription_No`.
 - `center` exists in `CenterMaster.Center`.
 - `Subscription_Type` is `RENEWAL`.
-- `language` is one of `HINDI`, `GUJRATI`, `MARATHI`, `ENGLISH`.
+- `language` is one of `HINDI`, `GUJARATI`, `MARATHI`, `ENGLISH`.
 - `NoOf` is numeric and valid for the row country.
 
 Country/year rule:

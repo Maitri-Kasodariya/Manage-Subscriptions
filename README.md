@@ -197,6 +197,7 @@ npm run preview
 - `FEATURES.md`: feature and behavior reference.
 - `TECHNICAL.md`: developer architecture and maintenance guide.
 - `COMMON_ISSUES.md`: troubleshooting guide.
+- `GUJARATI_LANGUAGE_CHANGE.md`: database query and app changes for changing `GUJRATI` to `GUJARATI`.
 - `skills/`: local Codex skills for running and maintaining the project.
 
 ## Main Features
@@ -294,7 +295,7 @@ Current rules include:
 - Center exists in `CenterMaster`.
 - Renew `subscription_no` exists in `Subscription_New`.
 - Subscription type matches the selected flow.
-- Language is one of `HINDI`, `GUJRATI`, `MARATHI`, `ENGLISH`.
+- Language is one of `HINDI`, `GUJARATI`, `MARATHI`, `ENGLISH`.
 - Subscription year count follows the India/out-of-India rule.
 
 ## Report Generation

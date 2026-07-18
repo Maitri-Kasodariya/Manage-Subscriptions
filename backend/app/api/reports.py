@@ -38,7 +38,7 @@ ROW_HEIGHT = 28
 MAX_ROWS_PER_PAGE = 14
 DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
-HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJRATI", "MARATHI"]
+HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJARATI", "MARATHI"]
 OS_TRANSPORT_FILTER = "MRS. SEEMA"
 HAND_DELIVERY_ROWS_PER_PAGE = 14
 COURIER_SUMMARY_ROWS_PER_PAGE = 15
@@ -227,7 +227,7 @@ def load_hand_delivery_summary_rows(
                 c.[DeliveredFrom],
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'HINDI' THEN 1 ELSE 0 END) AS HINDI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'ENGLISH' THEN 1 ELSE 0 END) AS ENGLISH,
-                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJRATI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJARATI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
             FROM [dbo].[CenterMaster] c
             INNER JOIN [dbo].[Subscription_New] s
@@ -323,7 +323,7 @@ def load_courier_summary_rows(
                 c.[Transport],
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'HINDI' THEN 1 ELSE 0 END) AS HINDI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'ENGLISH' THEN 1 ELSE 0 END) AS ENGLISH,
-                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJRATI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJARATI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
             FROM [dbo].[CenterMaster] c WITH (NOLOCK)
             INNER JOIN [dbo].[Subscription_New] s WITH (NOLOCK)
@@ -387,7 +387,7 @@ def load_os_summary_rows(
                 s.[Center],
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'HINDI' THEN 1 ELSE 0 END) AS HINDI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'ENGLISH' THEN 1 ELSE 0 END) AS ENGLISH,
-                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJRATI,
+                SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) IN ('GUJRATI', 'GUJARATI') THEN 1 ELSE 0 END) AS GUJARATI,
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
             FROM [dbo].[Subscription_New] s
             WHERE s.[Center] IN ({", ".join(subscription_placeholders)})
@@ -408,7 +408,7 @@ def load_os_summary_rows(
                 **center,
                 "HINDI": counts.get("HINDI", 0),
                 "ENGLISH": counts.get("ENGLISH", 0),
-                "GUJRATI": counts.get("GUJRATI", 0),
+                "GUJARATI": counts.get("GUJARATI", 0),
                 "MARATHI": counts.get("MARATHI", 0),
             }
         )
@@ -1090,7 +1090,7 @@ def draw_hand_delivery_page(
         "BOX NO",
         "HINDI",
         "ENGLISH",
-        "GUJRATI",
+        "GUJARATI",
         "MARATHI",
         "TOTAL VALID\nSUB",
         "SENT BY POST /\nHAND DELIVERY",
@@ -1135,7 +1135,7 @@ def draw_hand_delivery_page(
         numeric_values = [
             language_counts.get("HINDI", 0),
             language_counts.get("ENGLISH", 0),
-            language_counts.get("GUJRATI", 0),
+            language_counts.get("GUJARATI", 0),
             language_counts.get("MARATHI", 0),
             row["total"],
         ]
@@ -1161,7 +1161,7 @@ def draw_hand_delivery_page(
         total_values = [
             totals.get("HINDI", 0),
             totals.get("ENGLISH", 0),
-            totals.get("GUJRATI", 0),
+            totals.get("GUJARATI", 0),
             totals.get("MARATHI", 0),
             totals.get("TOTAL", 0),
         ]
@@ -1225,7 +1225,7 @@ def draw_courier_summary_page(
         "RECEIPT\nBOOK",
         "HINDI",
         "ENGLISH",
-        "GUJRATI",
+        "GUJARATI",
         "MARATHI",
         "TOTAL VALID\nSUB",
         "SENT BY POST /\nHAND DELIVERY",
@@ -1271,7 +1271,7 @@ def draw_courier_summary_page(
         numeric_values = [
             language_counts.get("HINDI", 0),
             language_counts.get("ENGLISH", 0),
-            language_counts.get("GUJRATI", 0),
+            language_counts.get("GUJARATI", 0),
             language_counts.get("MARATHI", 0),
             row["total"],
         ]
@@ -1312,7 +1312,7 @@ def draw_courier_summary_page(
         total_values = [
             totals.get("HINDI", 0),
             totals.get("ENGLISH", 0),
-            totals.get("GUJRATI", 0),
+            totals.get("GUJARATI", 0),
             totals.get("MARATHI", 0),
             totals.get("TOTAL", 0),
         ]
@@ -1372,7 +1372,7 @@ def draw_post_summary_page(
         "CENTER NAME",
         "HINDI",
         "ENGLISH",
-        "GUJRATI",
+        "GUJARATI",
         "MARATHI",
         "TOTAL VALID\nSUB",
         "SENT BY POST /\nHAND DELIVERY",
@@ -1418,7 +1418,7 @@ def draw_post_summary_page(
         numeric_values = [
             language_counts.get("HINDI", 0),
             language_counts.get("ENGLISH", 0),
-            language_counts.get("GUJRATI", 0),
+            language_counts.get("GUJARATI", 0),
             language_counts.get("MARATHI", 0),
             row["total"],
         ]
@@ -1452,7 +1452,7 @@ def draw_post_summary_page(
         total_values = [
             totals.get("HINDI", 0),
             totals.get("ENGLISH", 0),
-            totals.get("GUJRATI", 0),
+            totals.get("GUJARATI", 0),
             totals.get("MARATHI", 0),
             totals.get("TOTAL", 0),
         ]
@@ -1512,7 +1512,7 @@ def draw_os_summary_page(
         "BOX\nNO",
         "HINDI",
         "ENGLISH",
-        "GUJRATI",
+        "GUJARATI",
         "MARATHI",
         "TOTAL VALID\nSUB",
         "SENT BY POST /\nHAND DELIVERY",
@@ -1558,7 +1558,7 @@ def draw_os_summary_page(
         numeric_values = [
             language_counts.get("HINDI", 0),
             language_counts.get("ENGLISH", 0),
-            language_counts.get("GUJRATI", 0),
+            language_counts.get("GUJARATI", 0),
             language_counts.get("MARATHI", 0),
             row["total"],
         ]
@@ -1608,7 +1608,7 @@ def draw_os_summary_page(
         total_values = [
             totals.get("HINDI", 0),
             totals.get("ENGLISH", 0),
-            totals.get("GUJRATI", 0),
+            totals.get("GUJARATI", 0),
             totals.get("MARATHI", 0),
             totals.get("TOTAL", 0),
         ]

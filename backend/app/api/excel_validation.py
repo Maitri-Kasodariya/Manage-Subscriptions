@@ -50,7 +50,7 @@ class ValidationContext(TypedDict):
     valid_subscription_numbers: set[str]
 
 
-ALLOWED_LANGUAGES = ["HINDI", "GUJRATI", "MARATHI", "ENGLISH"]
+ALLOWED_LANGUAGES = ["HINDI", "GUJARATI", "MARATHI", "ENGLISH"]
 INDIA_SUBSCRIPTION_YEARS = [1, 2, 3]
 OUT_OF_INDIA_SUBSCRIPTION_YEARS = [1]
 
@@ -100,7 +100,7 @@ NEW_RULES: list[ValidationRule] = [
         "id": "new_language_allowed",
         "flow": "new",
         "field": "Language",
-        "label": "Language must be HINDI, GUJRATI, MARATHI, or ENGLISH",
+        "label": "Language must be HINDI, GUJARATI, MARATHI, or ENGLISH",
         "operation": "excel_value_in",
         "allowed_values": ALLOWED_LANGUAGES,
     },
@@ -171,7 +171,7 @@ RENEW_RULES: list[ValidationRule] = [
         "id": "renew_language_allowed",
         "flow": "renew",
         "field": "language",
-        "label": "language must be HINDI, GUJRATI, MARATHI, or ENGLISH",
+        "label": "language must be HINDI, GUJARATI, MARATHI, or ENGLISH",
         "operation": "excel_value_in",
         "allowed_values": ALLOWED_LANGUAGES,
     },

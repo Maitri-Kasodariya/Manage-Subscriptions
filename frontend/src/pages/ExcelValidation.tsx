@@ -100,9 +100,9 @@ const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> 
       id: 'new_language_allowed',
       flow: 'new',
       field: 'Language',
-      label: 'Language must be HINDI, GUJRATI, MARATHI, or ENGLISH',
+      label: 'Language must be HINDI, GUJARATI, MARATHI, or ENGLISH',
       operation: 'excel_value_in',
-      allowed_values: ['HINDI', 'GUJRATI', 'MARATHI', 'ENGLISH'],
+      allowed_values: ['HINDI', 'GUJARATI', 'MARATHI', 'ENGLISH'],
     },
     {
       id: 'new_subscription_years_by_country',
@@ -170,9 +170,9 @@ const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> 
       id: 'renew_language_allowed',
       flow: 'renew',
       field: 'language',
-      label: 'language must be HINDI, GUJRATI, MARATHI, or ENGLISH',
+      label: 'language must be HINDI, GUJARATI, MARATHI, or ENGLISH',
       operation: 'excel_value_in',
-      allowed_values: ['HINDI', 'GUJRATI', 'MARATHI', 'ENGLISH'],
+      allowed_values: ['HINDI', 'GUJARATI', 'MARATHI', 'ENGLISH'],
     },
     {
       id: 'renew_subscription_years_by_country',
