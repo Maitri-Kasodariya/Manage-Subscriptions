@@ -1970,6 +1970,9 @@ def build_os_summary_pdf(
     for row in summary_rows:
         language_counts = {language: int(row.get(language) or 0) for language in HAND_DELIVERY_LANGUAGES}
         row_total = sum(language_counts.values())
+        if row_total == 0:
+            continue
+
         for language, count in language_counts.items():
             totals[language] += count
         totals["TOTAL"] += row_total
@@ -1978,7 +1981,7 @@ def build_os_summary_pdf(
     if not report_rows:
         raise HTTPException(
             status_code=404,
-            detail="No OS summary generated because no matching centers were found for these filters.",
+            detail="No OS summary generated because matching centers have zero eligible subscriptions.",
         )
 
     buffer = BytesIO()
