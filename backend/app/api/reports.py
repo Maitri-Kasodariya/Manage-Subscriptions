@@ -243,6 +243,7 @@ def load_hand_delivery_summary_rows(
                 ON UPPER(LTRIM(RTRIM(COALESCE(s.[Center], '')))) = UPPER(LTRIM(RTRIM(COALESCE(c.[Center], ''))))
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
               AND UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = 'HAND DELIVERY'
+              AND s.[Sub_StartDate] < :cutoff_date
               AND s.[Sub_ExpDate] >= :cutoff_date
             GROUP BY c.[Center], c.[DeliveredAt], c.[DeliveredFrom]
             ORDER BY c.[Center]
@@ -337,6 +338,7 @@ def load_courier_summary_rows(
             FROM [dbo].[CenterMaster] c WITH (NOLOCK)
             INNER JOIN [dbo].[Subscription_New] s WITH (NOLOCK)
                 ON s.[Center] = c.[Center]
+               AND s.[Sub_StartDate] < :cutoff_date
                AND s.[Sub_ExpDate] >= :cutoff_date
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
               {transport_sql}
@@ -400,6 +402,7 @@ def load_os_summary_rows(
                 SUM(CASE WHEN UPPER(LTRIM(RTRIM(COALESCE(s.[Language], '')))) = 'MARATHI' THEN 1 ELSE 0 END) AS MARATHI
             FROM [dbo].[Subscription_New] s
             WHERE s.[Center] IN ({", ".join(subscription_placeholders)})
+              AND s.[Sub_StartDate] < :cutoff_date
               AND s.[Sub_ExpDate] >= :cutoff_date
             GROUP BY s.[Center]
             """
@@ -471,6 +474,7 @@ def load_os_label_subscriptions(
                 s.[FName],
                 s.[MName],
                 s.[LName],
+                s.[Sub_StartDate],
                 s.[Sub_ExpDate],
                 s.[Address],
                 s.[City],
@@ -483,6 +487,7 @@ def load_os_label_subscriptions(
                 s.[Center]
             FROM [dbo].[Subscription_New] s WITH (NOLOCK)
             WHERE s.[Center] IN ({", ".join(subscription_placeholders)})
+              AND s.[Sub_StartDate] < :cutoff_date
               AND s.[Sub_ExpDate] >= :cutoff_date
             """
         ),
@@ -492,8 +497,9 @@ def load_os_label_subscriptions(
     filtered_rows = []
     for row in rows:
         row_dict = dict(row)
+        start_date = parse_date_value(row_dict.get("Sub_StartDate"))
         expiry_date = parse_date_value(row_dict.get("Sub_ExpDate"))
-        if expiry_date is None or expiry_date < cutoff_date:
+        if start_date is None or start_date >= cutoff_date or expiry_date is None or expiry_date < cutoff_date:
             continue
         filtered_rows.append(row_dict)
     return sorted(filtered_rows, key=lambda row: (clean_text(row.get("Center")), subscription_sort_key(row)))
@@ -518,6 +524,7 @@ def load_subscriptions_for_centers(
                 s.[FName],
                 s.[MName],
                 s.[LName],
+                s.[Sub_StartDate],
                 s.[Sub_ExpDate],
                 s.[Address],
                 s.[City],
@@ -531,6 +538,7 @@ def load_subscriptions_for_centers(
             FROM [dbo].[Subscription_New] s WITH (NOLOCK)
             INNER JOIN [dbo].[CenterMaster] c WITH (NOLOCK)
                 ON s.[Center] = c.[Center]
+               AND s.[Sub_StartDate] < :cutoff_date
                AND s.[Sub_ExpDate] >= :cutoff_date
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
               {transport_sql}
@@ -541,8 +549,9 @@ def load_subscriptions_for_centers(
     filtered_rows = []
     for row in rows:
         row_dict = dict(row)
+        start_date = parse_date_value(row_dict.get("Sub_StartDate"))
         expiry_date = parse_date_value(row_dict.get("Sub_ExpDate"))
-        if expiry_date is None or expiry_date < cutoff_date:
+        if start_date is None or start_date >= cutoff_date or expiry_date is None or expiry_date < cutoff_date:
             continue
         filtered_rows.append(row_dict)
     return sorted(filtered_rows, key=lambda row: (clean_text(row.get("Center")).upper(), subscription_sort_key(row)))
@@ -563,6 +572,7 @@ def load_post_label_subscriptions(
                 s.[FName],
                 s.[MName],
                 s.[LName],
+                s.[Sub_StartDate],
                 s.[Sub_ExpDate],
                 s.[Address],
                 s.[City],
@@ -578,6 +588,7 @@ def load_post_label_subscriptions(
                 ON LTRIM(RTRIM(COALESCE(s.[Center], ''))) = LTRIM(RTRIM(COALESCE(c.[Center], '')))
             WHERE UPPER(LTRIM(RTRIM(COALESCE(c.[DeliveredFrom], '')))) = UPPER(:delivered_from)
               AND UPPER(LTRIM(RTRIM(COALESCE(c.[Transport], '')))) = 'POST'
+              AND s.[Sub_StartDate] < :cutoff_date
               AND s.[Sub_ExpDate] >= :cutoff_date
             """
         ),
@@ -586,8 +597,9 @@ def load_post_label_subscriptions(
     filtered_rows = []
     for row in rows:
         row_dict = dict(row)
+        start_date = parse_date_value(row_dict.get("Sub_StartDate"))
         expiry_date = parse_date_value(row_dict.get("Sub_ExpDate"))
-        if expiry_date is None or expiry_date < cutoff_date:
+        if start_date is None or start_date >= cutoff_date or expiry_date is None or expiry_date < cutoff_date:
             continue
         filtered_rows.append(row_dict)
     return sorted(filtered_rows, key=subscription_sort_key)
