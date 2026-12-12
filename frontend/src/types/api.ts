@@ -25,12 +25,29 @@ export type ExcelDownloadPayload = {
   base64: string;
 };
 
+export type SubscriptionClassification = 'new' | 'renewal';
+
+export type UnclassifiedExcelRow = {
+  key: string;
+  source_file: string;
+  row_number: number;
+  subscription_type: string | number | boolean | null;
+  reason: 'missing_column' | 'empty' | 'unrecognized';
+  subscription_no: string | number | boolean | null;
+  receipt_no: string | number | boolean | null;
+  name: string | null;
+  center: string | number | boolean | null;
+  city: string | number | boolean | null;
+  mobile: string | number | boolean | null;
+};
+
 export type ExcelSegregationResponse = {
   summary: {
     files: number;
     total_rows: number;
     new_rows: number;
     renewal_rows: number;
+    unclassified_rows: number;
     skipped_rows: number;
   };
   source_files: {
@@ -38,6 +55,8 @@ export type ExcelSegregationResponse = {
     total_rows: number;
     new_rows: number;
     renewal_rows: number;
+    unclassified_rows: number;
+    has_subscription_type_column: boolean;
   }[];
   new: {
     columns: string[];
@@ -51,6 +70,7 @@ export type ExcelSegregationResponse = {
     total_rows: number;
     download: ExcelDownloadPayload;
   };
+  unclassified_rows: UnclassifiedExcelRow[];
   skipped_rows: ExcelPreviewRow[];
 };
 

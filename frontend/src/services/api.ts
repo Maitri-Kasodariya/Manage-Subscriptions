@@ -11,6 +11,7 @@ import type {
   HealthResponse,
   PaginatedResponse,
   Subscription,
+  SubscriptionClassification,
   SubscriptionCreate,
   SubscriptionExistsResponse,
 } from '../types/api';
@@ -162,9 +163,21 @@ export async function uploadImportRows(file: File) {
   return response.data;
 }
 
-export async function segregateNewRenewalExcel(files: File[]) {
+export async function segregateNewRenewalExcel(
+  files: File[],
+  options?: {
+    defaultClassification?: SubscriptionClassification | '';
+    rowClassifications?: Record<string, SubscriptionClassification>;
+  },
+) {
   const formData = new FormData();
   files.forEach((file) => formData.append('files', file));
+  if (options?.defaultClassification) {
+    formData.append('default_classification', options.defaultClassification);
+  }
+  if (options?.rowClassifications && Object.keys(options.rowClassifications).length > 0) {
+    formData.append('row_classifications', JSON.stringify(options.rowClassifications));
+  }
 
   const response = await api.post<ExcelSegregationResponse>('/excel-management/new-renewal-segregation', formData, {
     headers: {

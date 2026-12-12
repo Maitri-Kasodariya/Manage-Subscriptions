@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import base64
 from io import BytesIO
+import json
+from pathlib import Path
 import re
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from app.api.imports import clean_cell_value, read_excel_file
+from app.api.imports import ALLOWED_EXTENSIONS, clean_cell_value
 
 
 router = APIRouter(prefix="/excel-management", tags=["excel-management"])
@@ -83,6 +85,7 @@ def normalize_text(value: Any) -> str:
 FIELD_ALIASES: dict[str, list[str]] = {
     "receipt_no": ["receipt no", "receipt number", "receipt"],
     "subscription_type": ["subscription type", "type", "new renewal", "new/renewal"],
+    "subscription_years": ["subscription no of year", "subscription_no_of_year", "noof", "no of", "years"],
     "subscription_no": ["subscription no", "subscription number", "sub no", "sub number"],
     "language": ["language", "lang"],
     "title": ["title"],
@@ -90,6 +93,7 @@ FIELD_ALIASES: dict[str, list[str]] = {
     "middle_name": ["middlename", "middle name", "mname", "m name"],
     "last_name": ["lastname", "last name", "surname", "lname", "l name"],
     "address": ["address", "addr", "unnamed 8"],
+    "booked_at_center": ["booked at center", "booked at centre", "booked_at_center", "booked centre"],
     "center": ["centre", "center", "centre name", "center name"],
     "city": ["city"],
     "state": ["state"],
@@ -97,15 +101,13 @@ FIELD_ALIASES: dict[str, list[str]] = {
     "pin": ["pin", "pincode", "postal code", "zip"],
     "phone": ["contact 1", "phone", "phone no", "phoneno", "sadhakphoneno"],
     "mobile": ["contact 2", "mobile", "mobile no", "mobileno", "sadhakmobileno"],
-    "booked_at_center": ["booked at center", "booked at centre", "booked_at_center", "booked centre"],
-    "subscription_years": ["subscription no of year", "subscription_no_of_year", "noof", "no of", "years"],
     "start_date": ["sub startdate", "sub_startdate", "start date", "subscription start date"],
     "expiry_date": ["sub expdate", "sub_expdate", "expiry date", "subscription expiry date"],
     "copies": ["sub noofcopies", "sub_noofcopies", "copies", "no of copies"],
     "copy_issued": ["copy issued", "copy_issued"],
     "comments": ["comments"],
-    "remarks": ["remarks", "remarks if any changes"],
     "additional_remarks": ["additional remarks", "additionalremarks", "additional remarks email", "email etc"],
+    "remarks": ["remarks", "remarks if any changes"],
     "account": ["account number", "accountno", "account no", "acc"],
     "record_no": ["recordno", "record no"],
 }
@@ -242,53 +244,186 @@ def with_source(row: dict[str, Any], source_file: str, row_number: int) -> dict[
     return {"source_file": source_file, "row_number": row_number, **row}
 
 
+def parse_default_classification(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in {"new", "renewal"}:
+        raise HTTPException(status_code=400, detail="default_classification must be 'new' or 'renewal'")
+    return normalized
+
+
+def parse_row_classifications(raw: str | None) -> dict[str, str]:
+    if not raw or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="row_classifications must be valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=400, detail="row_classifications must be a JSON object")
+
+    cleaned: dict[str, str] = {}
+    for key, value in parsed.items():
+        if value is None:
+            continue
+        normalized = str(value).strip().lower()
+        if not normalized:
+            continue
+        if normalized not in {"new", "renewal"}:
+            raise HTTPException(status_code=400, detail=f"Invalid classification '{value}' for row '{key}'")
+        cleaned[str(key)] = normalized
+    return cleaned
+
+
+def build_unclassified_row(
+    row_dict: dict[str, Any],
+    mapping: dict[str, str],
+    source_file: str,
+    row_number: int,
+    raw_subscription_type: Any,
+) -> dict[str, Any]:
+    if "subscription_type" not in mapping:
+        reason = "missing_column"
+    elif not normalize_text(raw_subscription_type):
+        reason = "empty"
+    else:
+        reason = "unrecognized"
+
+    name_parts = [
+        normalize_text(row_value(row_dict, mapping, "first_name")),
+        normalize_text(row_value(row_dict, mapping, "middle_name")),
+        normalize_text(row_value(row_dict, mapping, "last_name")),
+    ]
+    return {
+        "key": f"{source_file}::{row_number}",
+        "source_file": source_file,
+        "row_number": row_number,
+        "subscription_type": raw_subscription_type,
+        "reason": reason,
+        "subscription_no": row_value(row_dict, mapping, "subscription_no"),
+        "receipt_no": row_value(row_dict, mapping, "receipt_no"),
+        "name": " ".join(part for part in name_parts if part) or None,
+        "center": row_value(row_dict, mapping, "center"),
+        "city": row_value(row_dict, mapping, "city"),
+        "mobile": row_value(row_dict, mapping, "mobile"),
+    }
+
+
+HEADER_SCAN_LIMIT = 50
+
+
+def deduplicate_headers(raw_headers: list[Any]) -> list[str]:
+    seen: dict[str, int] = {}
+    columns: list[str] = []
+    for index, raw_header in enumerate(raw_headers):
+        base = normalize_text(clean_cell_value(raw_header)) or f"Unnamed: {index}"
+        count = seen.get(base, 0)
+        seen[base] = count + 1
+        columns.append(base if count == 0 else f"{base}.{count}")
+    return columns
+
+
+def read_excel_with_detected_header(file: UploadFile, content: bytes) -> tuple[pd.DataFrame, int]:
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Only .xlsx and .xls files are supported")
+
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+
+    try:
+        raw_df = pd.read_excel(BytesIO(content), header=None)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Unable to read Excel file: {exc}") from exc
+
+    if raw_df.empty:
+        return pd.DataFrame(), 2
+
+    best_idx = 0
+    best_score = (-1, -1, -1)
+    scan_rows = min(len(raw_df), HEADER_SCAN_LIMIT)
+    for idx in range(scan_rows):
+        row_values = [normalize_text(clean_cell_value(value)) for value in raw_df.iloc[idx].tolist()]
+        non_empty_values = [value for value in row_values if value]
+        if len(non_empty_values) < 2:
+            continue
+        mapping = build_mapping(non_empty_values)
+        score = (len(mapping), 1 if "subscription_type" in mapping else 0, len(non_empty_values))
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+
+    header_idx = best_idx if best_score[0] >= 2 else 0
+    data_df = raw_df.iloc[header_idx + 1 :].copy()
+    data_df.columns = deduplicate_headers(raw_df.iloc[header_idx].tolist())
+    return data_df, header_idx + 2
+
+
+def is_blank_row(row_dict: dict[str, Any]) -> bool:
+    return all(value is None or (isinstance(value, str) and not value.strip()) for value in row_dict.values())
+
+
 @router.post("/new-renewal-segregation")
-async def segregate_new_renewal(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+async def segregate_new_renewal(
+    files: list[UploadFile] = File(...),
+    default_classification: str | None = Form(None),
+    row_classifications: str | None = Form(None),
+) -> dict[str, Any]:
     if not files:
         raise HTTPException(status_code=400, detail="Upload at least one Excel file")
 
+    parsed_default = parse_default_classification(default_classification)
+    parsed_row_classifications = parse_row_classifications(row_classifications)
+
     new_rows: list[dict[str, Any]] = []
     renewal_rows: list[dict[str, Any]] = []
-    skipped_rows: list[dict[str, Any]] = []
+    unclassified_rows: list[dict[str, Any]] = []
     source_files: list[dict[str, Any]] = []
 
     for file in files:
         content = await file.read()
-        dataframe = read_excel_file(file, content)
+        dataframe, first_data_row_number = read_excel_with_detected_header(file, content)
         columns = [str(column) for column in dataframe.columns.tolist()]
         mapping = build_mapping(columns)
-        if "subscription_type" not in mapping:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Subscription type column could not be detected in {file.filename}",
-            )
+        filename = file.filename or ""
 
         source_new_count = 0
         source_renewal_count = 0
-        for index, row in enumerate(dataframe.to_dict(orient="records"), start=2):
+        source_unclassified_count = 0
+        for index, row in enumerate(dataframe.to_dict(orient="records"), start=first_data_row_number):
             row_dict = {str(key): clean_cell_value(value) for key, value in row.items()}
-            subscription_type = classify_subscription_type(row_value(row_dict, mapping, "subscription_type"))
+            if is_blank_row(row_dict):
+                continue
+            raw_subscription_type = row_value(row_dict, mapping, "subscription_type")
+            row_key = f"{filename}::{index}"
+            subscription_type = (
+                parsed_row_classifications.get(row_key)
+                or classify_subscription_type(raw_subscription_type)
+                or parsed_default
+            )
             if subscription_type == "new":
-                new_rows.append(with_source(build_new_row(row_dict, mapping), file.filename or "", index))
+                new_rows.append(with_source(build_new_row(row_dict, mapping), filename, index))
                 source_new_count += 1
             elif subscription_type == "renewal":
-                renewal_rows.append(with_source(build_renewal_row(row_dict, mapping), file.filename or "", index))
+                renewal_rows.append(with_source(build_renewal_row(row_dict, mapping), filename, index))
                 source_renewal_count += 1
             else:
-                skipped_rows.append(
-                    {
-                        "source_file": file.filename,
-                        "row_number": index,
-                        "subscription_type": row_value(row_dict, mapping, "subscription_type"),
-                    }
+                unclassified_rows.append(
+                    build_unclassified_row(row_dict, mapping, filename, index, raw_subscription_type)
                 )
+                source_unclassified_count += 1
 
         source_files.append(
             {
                 "filename": file.filename,
-                "total_rows": int(len(dataframe)),
+                "total_rows": source_new_count + source_renewal_count + source_unclassified_count,
                 "new_rows": source_new_count,
                 "renewal_rows": source_renewal_count,
+                "unclassified_rows": source_unclassified_count,
+                "has_subscription_type_column": "subscription_type" in mapping,
             }
         )
 
@@ -298,7 +433,8 @@ async def segregate_new_renewal(files: list[UploadFile] = File(...)) -> dict[str
             "total_rows": sum(file["total_rows"] for file in source_files),
             "new_rows": len(new_rows),
             "renewal_rows": len(renewal_rows),
-            "skipped_rows": len(skipped_rows),
+            "unclassified_rows": len(unclassified_rows),
+            "skipped_rows": len(unclassified_rows),
         },
         "source_files": source_files,
         "new": {
@@ -317,5 +453,6 @@ async def segregate_new_renewal(files: list[UploadFile] = File(...)) -> dict[str
                 "renewal-subscriptions.xlsx",
             ),
         },
-        "skipped_rows": skipped_rows[:PREVIEW_LIMIT],
+        "unclassified_rows": unclassified_rows,
+        "skipped_rows": unclassified_rows[:PREVIEW_LIMIT],
     }
