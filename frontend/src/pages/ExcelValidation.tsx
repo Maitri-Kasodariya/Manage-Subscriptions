@@ -139,6 +139,22 @@ const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> 
       operation: 'excel_value_by_country',
       country_field: 'Country',
     },
+    {
+      id: 'new_subscription_dates_mandatory',
+      flow: 'new',
+      field: 'subscription_dates',
+      fields: ['Sub_StartDate', 'Sub_ExpDate'],
+      label: 'Sub_StartDate and Sub_ExpDate are mandatory',
+      operation: 'excel_mandatory_fields',
+    },
+    {
+      id: 'new_copies_and_comments_mandatory',
+      flow: 'new',
+      field: 'copies_and_comments',
+      fields: ['Sub_NoOfCopies', 'Comments'],
+      label: 'Sub_NoOfCopies and Comments are mandatory',
+      operation: 'excel_mandatory_fields',
+    },
   ],
   renew: [
     {
@@ -208,6 +224,22 @@ const validationRulesByType: Record<ExcelValidationType, ExcelValidationRule[]> 
       label: 'NoOf must be 1, 2, or 3 for India and 1 outside India',
       operation: 'excel_value_by_country',
       country_field: 'Country',
+    },
+    {
+      id: 'renew_subscription_dates_mandatory',
+      flow: 'renew',
+      field: 'subscription_dates',
+      fields: ['Sub_StartDate', 'Sub_ExpDate'],
+      label: 'Sub_StartDate and Sub_ExpDate are mandatory',
+      operation: 'excel_mandatory_fields',
+    },
+    {
+      id: 'renew_copies_and_comments_mandatory',
+      flow: 'renew',
+      field: 'copies_and_comments',
+      fields: ['Sub_NoOfCopies', 'Comments'],
+      label: 'Sub_NoOfCopies and Comments are mandatory',
+      operation: 'excel_mandatory_fields',
     },
   ],
 };

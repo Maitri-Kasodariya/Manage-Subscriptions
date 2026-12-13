@@ -461,13 +461,10 @@ async def segregate_new_renewal(
                 )
                 source_new_count += 1
             elif subscription_type == "renewal":
-                renewal_rows.append(
-                    with_source(
-                        build_renewal_row(row_dict, mapping, subscription_no_override=subscription_no_override),
-                        filename,
-                        index,
-                    )
-                )
+                renewal_row = build_renewal_row(row_dict, mapping, subscription_no_override=subscription_no_override)
+                if row_key in parsed_row_classifications:
+                    renewal_row = uppercase_text_values(renewal_row)
+                renewal_rows.append(with_source(renewal_row, filename, index))
                 source_renewal_count += 1
             else:
                 unclassified_rows.append(
