@@ -420,12 +420,12 @@ export default function RenewalImport() {
                 Select the checkbox for each incoming value you want to apply to the existing subscription.
               </Typography>
             </Box>
-            <TableContainer sx={{ maxHeight: 620 }}>
-              <Table size="small" stickyHeader>
+            <TableContainer sx={{ maxHeight: 620, overflowX: 'hidden' }}>
+              <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', width: '100%' }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Use</TableCell>
-                    <TableCell>Field</TableCell>
+                    <TableCell sx={{ width: 52 }}>Use</TableCell>
+                    <TableCell sx={{ width: '20%' }}>Field</TableCell>
                     <TableCell>Existing Database Value</TableCell>
                     <TableCell>Incoming Excel Value</TableCell>
                   </TableRow>
@@ -433,16 +433,36 @@ export default function RenewalImport() {
                 <TableBody>
                   {compareFields.map((field) => (
                     <TableRow key={field} hover>
-                      <TableCell padding="checkbox">
+                      <TableCell padding="checkbox" sx={{ verticalAlign: 'top' }}>
                         <Checkbox
                           checked={currentSelectedFields.includes(field)}
                           onChange={(event) => toggleField(field, event.target.checked)}
                           disabled={!existingRecord}
                         />
                       </TableCell>
-                      <TableCell>{field}</TableCell>
-                      <TableCell>{displayValue(existingRecord?.[field])}</TableCell>
-                      <TableCell>{displayValue(currentRow.incoming[field])}</TableCell>
+                      <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                        {field}
+                      </TableCell>
+                      <TableCell
+                        sx={{
+                          verticalAlign: 'top',
+                          whiteSpace: 'normal',
+                          wordBreak: 'break-word',
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {displayValue(existingRecord?.[field])}
+                      </TableCell>
+                      <TableCell
+                        sx={{
+                          verticalAlign: 'top',
+                          whiteSpace: 'normal',
+                          wordBreak: 'break-word',
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {displayValue(currentRow.incoming[field])}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
