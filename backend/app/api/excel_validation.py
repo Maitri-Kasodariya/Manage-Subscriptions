@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any, Literal, TypedDict
 
 import pandas as pd
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.excel_management import excel_file_payload
+from app.api.excel_management import excel_file_payload, normalize_language_value
 from app.api.imports import clean_cell_value, read_excel_file
 from app.database import get_db
 
@@ -195,8 +196,35 @@ def normalize_lookup_value(value: Any) -> str:
     return str(value).strip().casefold()
 
 
+def normalize_subscription_no(value: Any) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return str(value).strip().casefold()
+
+    text_value = str(value).strip()
+    if not text_value:
+        return ""
+    if re.fullmatch(r"[+-]?\d+\.0+", text_value):
+        return str(int(float(text_value)))
+    return text_value.casefold()
+
+
 def row_to_payload(row: dict[str, Any]) -> dict[str, Any]:
-    return {str(key): clean_cell_value(value) for key, value in row.items()}
+    payload: dict[str, Any] = {}
+    for key, value in row.items():
+        field = str(key)
+        cleaned = clean_cell_value(value)
+        if field.strip().casefold() == "language":
+            cleaned = normalize_language_value(cleaned)
+        payload[field] = cleaned
+    return payload
 
 
 def load_valid_centers(db: Session) -> set[str]:
@@ -206,7 +234,7 @@ def load_valid_centers(db: Session) -> set[str]:
 
 def load_valid_subscription_numbers(db: Session, rows: list[dict[str, Any]], field: str) -> set[str]:
     subscription_numbers = sorted(
-        {normalize_lookup_value(row.get(field)) for row in rows if normalize_lookup_value(row.get(field))}
+        {normalize_subscription_no(row.get(field)) for row in rows if normalize_subscription_no(row.get(field))}
     )
     if not subscription_numbers:
         return set()
@@ -228,7 +256,9 @@ def load_valid_subscription_numbers(db: Session, rows: list[dict[str, Any]], fie
             params,
         ).scalars()
         valid_subscription_numbers.update(
-            normalize_lookup_value(subscription_no) for subscription_no in existing_rows if normalize_lookup_value(subscription_no)
+            normalize_subscription_no(subscription_no)
+            for subscription_no in existing_rows
+            if normalize_subscription_no(subscription_no)
         )
 
     return valid_subscription_numbers
@@ -279,7 +309,7 @@ def validate_subscription_no_exists(row: dict[str, Any], rule: ValidationRule, c
         return [error(rule, f"{field} column is required")]
 
     raw_value = row.get(field)
-    subscription_no = normalize_lookup_value(raw_value)
+    subscription_no = normalize_subscription_no(raw_value)
     if not subscription_no:
         return [error(rule, f"{field} is required")]
 

@@ -49,6 +49,7 @@ RENEWAL_COLUMNS = [
     "RecordNo",
     "subscription_no",
     "ReceiptNo",
+    "Subscription_Type",
     "center",
     "language",
     "Title",
@@ -157,6 +158,12 @@ def uppercase_text_values(row: dict[str, Any]) -> dict[str, Any]:
     return {key: value.upper() if isinstance(value, str) else value for key, value in row.items()}
 
 
+def normalize_language_value(value: Any) -> Any:
+    if isinstance(value, str) and value.strip().casefold() == "gujrati":
+        return "GUJARATI"
+    return value
+
+
 def classify_subscription_type(value: Any) -> str | None:
     normalized = normalize_text(value).lower()
     if not normalized:
@@ -175,7 +182,7 @@ def build_new_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str, Any
             "Receipt_No": row_value(row, mapping, "receipt_no"),
             "Subscription_Type": "NEW",
             "Renewal_No": None,
-            "Language": row_value(row, mapping, "language"),
+            "Language": normalize_language_value(row_value(row, mapping, "language")),
             "Title": row_value(row, mapping, "title"),
             "FNAME": row_value(row, mapping, "first_name"),
             "MNAME": row_value(row, mapping, "middle_name"),
@@ -207,8 +214,9 @@ def build_renewal_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str,
         "RecordNo": row_value(row, mapping, "record_no"),
         "subscription_no": row_value(row, mapping, "subscription_no"),
         "ReceiptNo": row_value(row, mapping, "receipt_no"),
+        "Subscription_Type": "RENEWAL",
         "center": row_value(row, mapping, "center"),
-        "language": row_value(row, mapping, "language"),
+        "language": normalize_language_value(row_value(row, mapping, "language")),
         "Title": row_value(row, mapping, "title"),
         "fname": row_value(row, mapping, "first_name"),
         "mname": row_value(row, mapping, "middle_name"),
