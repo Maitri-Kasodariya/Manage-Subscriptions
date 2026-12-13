@@ -1,4 +1,7 @@
+import CheckIcon from '@mui/icons-material/Check';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import CloseIcon from '@mui/icons-material/Close';
+import DownloadIcon from '@mui/icons-material/Download';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
@@ -8,6 +11,7 @@ import {
   Checkbox,
   Chip,
   FormControl,
+  IconButton,
   InputLabel,
   LinearProgress,
   MenuItem,
@@ -20,12 +24,35 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
 import { useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { getApiErrorMessage, validateExcelFile } from '../services/api';
-import type { ExcelValidationResponse, ExcelValidationRule, ExcelValidationType } from '../types/api';
+import { exportValidatedExcel, getApiErrorMessage, validateExcelFile } from '../services/api';
+import type {
+  ExcelDownloadPayload,
+  ExcelValidationResponse,
+  ExcelValidationRule,
+  ExcelValidationType,
+} from '../types/api';
+
+function downloadExcel(payload: ExcelDownloadPayload) {
+  const binary = window.atob(payload.base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  const blob = new Blob([bytes], { type: payload.content_type });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = payload.filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+}
 
 function displayValue(value: unknown) {
   if (value === null || value === undefined || value === '') return '';
@@ -191,7 +218,10 @@ export default function ExcelValidation() {
   const [result, setResult] = useState<ExcelValidationResponse | null>(null);
   const [disabledRuleIds, setDisabledRuleIds] = useState<Set<string>>(new Set());
   const [resolvedRows, setResolvedRows] = useState<Set<number>>(new Set());
+  const [editingCell, setEditingCell] = useState<{ rowNumber: number; column: string } | null>(null);
+  const [editingValue, setEditingValue] = useState('');
   const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -208,6 +238,7 @@ export default function ExcelValidation() {
     setSelectedFile(fileList?.[0] ?? null);
     setResult(null);
     setResolvedRows(new Set());
+    setEditingCell(null);
     setMessage(null);
     setError(null);
   }
@@ -221,6 +252,7 @@ export default function ExcelValidation() {
     setLoading(true);
     setResult(null);
     setResolvedRows(new Set());
+    setEditingCell(null);
     setMessage(null);
     setError(null);
 
@@ -238,6 +270,9 @@ export default function ExcelValidation() {
   }
 
   function toggleResolved(rowNumber: number) {
+    if (editingCell?.rowNumber === rowNumber) {
+      setEditingCell(null);
+    }
     setResolvedRows((current) => {
       const next = new Set(current);
       if (next.has(rowNumber)) {
@@ -247,6 +282,57 @@ export default function ExcelValidation() {
       }
       return next;
     });
+  }
+
+  function startEditingCell(rowNumber: number, column: string, currentValue: unknown) {
+    setEditingCell({ rowNumber, column });
+    setEditingValue(displayValue(currentValue));
+  }
+
+  function saveEditingCell() {
+    if (!editingCell) return;
+    const { rowNumber, column } = editingCell;
+    const nextValue = editingValue === '' ? null : editingValue;
+    setResult((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        rows: current.rows.map((row) =>
+          row.row_number === rowNumber
+            ? {
+                ...row,
+                values: {
+                  ...row.values,
+                  [column]: nextValue,
+                },
+              }
+            : row,
+        ),
+      };
+    });
+    setEditingCell(null);
+  }
+
+  function cancelEditingCell() {
+    setEditingCell(null);
+  }
+
+  async function handleDownloadEditedExcel() {
+    if (!result) return;
+    setDownloading(true);
+    setError(null);
+    try {
+      const payload = await exportValidatedExcel({
+        filename: result.filename,
+        columns: result.columns,
+        rows: result.rows.map((row) => row.values),
+      });
+      downloadExcel(payload);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to download edited Excel file'));
+    } finally {
+      setDownloading(false);
+    }
   }
 
   function toggleRule(ruleId: string, checked: boolean) {
@@ -261,6 +347,7 @@ export default function ExcelValidation() {
     });
     setResult(null);
     setResolvedRows(new Set());
+    setEditingCell(null);
     setMessage(null);
     setError(null);
   }
@@ -269,6 +356,7 @@ export default function ExcelValidation() {
     setValidationType(nextType);
     setResult(null);
     setResolvedRows(new Set());
+    setEditingCell(null);
     setMessage(null);
     setError(null);
   }
@@ -356,13 +444,29 @@ export default function ExcelValidation() {
       {result && (
         <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>
           <Box sx={{ p: 2 }}>
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }}>
-              <Chip label={`File: ${result.filename}`} />
-              <Chip label={`Type: ${result.validation_type === 'new' ? 'New' : 'Renew'}`} />
-              <Chip color="success" label={`Valid: ${result.summary.valid_rows}`} />
-              <Chip color={openErrorCount > 0 ? 'error' : 'success'} label={`Open Errors: ${openErrorCount}`} />
-              <Chip color={resolvedErrorCount > 0 ? 'primary' : 'default'} label={`Resolved: ${resolvedErrorCount}`} />
-              <Chip label={`Columns: ${result.columns.length}`} />
+            <Stack
+              direction={{ xs: 'column', md: 'row' }}
+              spacing={1}
+              alignItems={{ md: 'center' }}
+              justifyContent="space-between"
+            >
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                <Chip label={`File: ${result.filename}`} />
+                <Chip label={`Type: ${result.validation_type === 'new' ? 'New' : 'Renew'}`} />
+                <Chip color="success" label={`Valid: ${result.summary.valid_rows}`} />
+                <Chip color={openErrorCount > 0 ? 'error' : 'success'} label={`Open Errors: ${openErrorCount}`} />
+                <Chip color={resolvedErrorCount > 0 ? 'primary' : 'default'} label={`Resolved: ${resolvedErrorCount}`} />
+                <Chip label={`Columns: ${result.columns.length}`} />
+              </Stack>
+              <Button
+                variant="outlined"
+                startIcon={<DownloadIcon />}
+                onClick={handleDownloadEditedExcel}
+                disabled={downloading || result.rows.length === 0}
+                sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+              >
+                {downloading ? 'Preparing...' : 'Download Edited Excel'}
+              </Button>
             </Stack>
             <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap' }}>
               {result.summary.rules.map((rule) => (
@@ -409,9 +513,61 @@ export default function ExcelValidation() {
                       }}
                     >
                       <TableCell>{row.row_number}</TableCell>
-                      {result.columns.map((column) => (
-                        <TableCell key={column}>{displayValue(row.values[column])}</TableCell>
-                      ))}
+                      {result.columns.map((column) => {
+                        const isEditing =
+                          hasOpenError && editingCell?.rowNumber === row.row_number && editingCell?.column === column;
+                        return (
+                          <TableCell
+                            key={column}
+                            onDoubleClick={() => {
+                              if (hasOpenError && !isEditing) {
+                                startEditingCell(row.row_number, column, row.values[column]);
+                              }
+                            }}
+                            title={hasOpenError && !isEditing ? 'Double-click to edit' : undefined}
+                            sx={hasOpenError && !isEditing ? { cursor: 'pointer' } : undefined}
+                          >
+                            {isEditing ? (
+                              <Stack direction="row" spacing={0.5} alignItems="center">
+                                <TextField
+                                  size="small"
+                                  autoFocus
+                                  value={editingValue}
+                                  onChange={(event) => setEditingValue(event.target.value)}
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                      event.preventDefault();
+                                      saveEditingCell();
+                                    } else if (event.key === 'Escape') {
+                                      event.preventDefault();
+                                      cancelEditingCell();
+                                    }
+                                  }}
+                                  sx={{ minWidth: 120 }}
+                                />
+                                <IconButton
+                                  size="small"
+                                  color="success"
+                                  aria-label="Save cell value"
+                                  onClick={saveEditingCell}
+                                >
+                                  <CheckIcon fontSize="small" />
+                                </IconButton>
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  aria-label="Cancel cell edit"
+                                  onClick={cancelEditingCell}
+                                >
+                                  <CloseIcon fontSize="small" />
+                                </IconButton>
+                              </Stack>
+                            ) : (
+                              displayValue(row.values[column])
+                            )}
+                          </TableCell>
+                        );
+                      })}
                       <TableCell
                         sx={{
                           ...stickyErrorCellSx,

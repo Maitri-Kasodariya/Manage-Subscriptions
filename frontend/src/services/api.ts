@@ -2,7 +2,9 @@ import axios from 'axios';
 import type {
   Center,
   CenterCreate,
+  ExcelDownloadPayload,
   ExcelImportRowsResponse,
+  ExcelPreviewRow,
   ExcelSegregationResponse,
   ExcelValidationResponse,
   ExcelValidationType,
@@ -198,6 +200,15 @@ export async function validateExcelFile(file: File, validationType: ExcelValidat
       'Content-Type': 'multipart/form-data',
     },
   });
+  return response.data;
+}
+
+export async function exportValidatedExcel(payload: {
+  filename: string | null;
+  columns: string[];
+  rows: ExcelPreviewRow[];
+}) {
+  const response = await api.post<ExcelDownloadPayload>('/excel-validation/export', payload);
   return response.data;
 }
 

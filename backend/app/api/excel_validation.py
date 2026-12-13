@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.excel_management import excel_file_payload
 from app.api.imports import clean_cell_value, read_excel_file
 from app.database import get_db
 
@@ -534,3 +537,25 @@ async def validate_excel(
             "rules": rules,
         },
     }
+
+
+class ExcelValidationExportRequest(BaseModel):
+    filename: str | None = None
+    columns: list[str]
+    rows: list[dict[str, Any]]
+
+
+def build_edited_filename(original_filename: str | None) -> str:
+    if not original_filename or not original_filename.strip():
+        return "validated-subscriptions-edited.xlsx"
+    stem = Path(original_filename.strip()).stem or "validated-subscriptions"
+    return f"{stem}-edited.xlsx"
+
+
+@router.post("/export")
+def export_validated_excel(payload: ExcelValidationExportRequest) -> dict[str, str]:
+    if not payload.columns:
+        raise HTTPException(status_code=400, detail="At least one column is required to export Excel")
+
+    output_filename = build_edited_filename(payload.filename)
+    return excel_file_payload(payload.rows, payload.columns, output_filename)
