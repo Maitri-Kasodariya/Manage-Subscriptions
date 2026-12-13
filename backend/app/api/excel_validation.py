@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import base64
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 from typing import Any, Literal, TypedDict
 
+from openpyxl.styles import PatternFill
 import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -569,10 +572,15 @@ async def validate_excel(
     }
 
 
+VALIDATION_ISSUE_COLUMN = "Validation_Issue"
+UNRESOLVED_ROW_FILL = PatternFill(start_color="FFE4E1", end_color="FFE4E1", fill_type="solid")
+
+
 class ExcelValidationExportRequest(BaseModel):
     filename: str | None = None
     columns: list[str]
     rows: list[dict[str, Any]]
+    row_issues: list[str] | None = None
 
 
 def build_edited_filename(original_filename: str | None) -> str:
@@ -582,10 +590,55 @@ def build_edited_filename(original_filename: str | None) -> str:
     return f"{stem}-edited.xlsx"
 
 
+def build_highlighted_excel_payload(
+    rows: list[dict[str, Any]],
+    columns: list[str],
+    row_issues: list[str] | None,
+    filename: str,
+) -> dict[str, str]:
+    if row_issues is None:
+        return excel_file_payload(rows, columns, filename)
+
+    export_columns = [*columns]
+    if VALIDATION_ISSUE_COLUMN not in export_columns:
+        export_columns.append(VALIDATION_ISSUE_COLUMN)
+
+    normalized_issues = [
+        (row_issues[index].strip() if index < len(row_issues) and row_issues[index] else "")
+        for index in range(len(rows))
+    ]
+    export_rows = [
+        {**row, VALIDATION_ISSUE_COLUMN: normalized_issues[index]}
+        for index, row in enumerate(rows)
+    ]
+
+    buffer = BytesIO()
+    dataframe = pd.DataFrame(export_rows, columns=export_columns)
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        dataframe.to_excel(writer, index=False, sheet_name="Sheet1")
+        worksheet = writer.sheets["Sheet1"]
+        for index, issue in enumerate(normalized_issues, start=2):
+            if not issue:
+                continue
+            for col_index in range(1, len(export_columns) + 1):
+                worksheet.cell(row=index, column=col_index).fill = UNRESOLVED_ROW_FILL
+
+    return {
+        "filename": filename,
+        "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
+    }
+
+
 @router.post("/export")
 def export_validated_excel(payload: ExcelValidationExportRequest) -> dict[str, str]:
     if not payload.columns:
         raise HTTPException(status_code=400, detail="At least one column is required to export Excel")
 
     output_filename = build_edited_filename(payload.filename)
-    return excel_file_payload(payload.rows, payload.columns, output_filename)
+    return build_highlighted_excel_payload(
+        payload.rows,
+        payload.columns,
+        payload.row_issues,
+        output_filename,
+    )

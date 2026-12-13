@@ -326,6 +326,9 @@ export default function ExcelValidation() {
         filename: result.filename,
         columns: result.columns,
         rows: result.rows.map((row) => row.values),
+        row_issues: result.rows.map((row) =>
+          row.has_error && !resolvedRows.has(row.row_number) ? row.error_messages.join('; ') : '',
+        ),
       });
       downloadExcel(payload);
     } catch (err) {

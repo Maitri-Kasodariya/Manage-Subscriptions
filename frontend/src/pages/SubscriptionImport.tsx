@@ -156,11 +156,22 @@ function buildRowValues(row: ExcelPreviewRow, mapping: Record<string, string>) {
   return values;
 }
 
-function scanRows(responseRows: ExcelPreviewRow[], mapping: Record<string, string>) {
+function scanRows(
+  responseRows: ExcelPreviewRow[],
+  mapping: Record<string, string>,
+  validationIssueColumn?: string,
+) {
   const seenSubscriptionNumbers = new Set<string>();
   return responseRows.map((row, index) => {
     const values = buildRowValues(row, mapping);
     const issues: string[] = [];
+
+    if (validationIssueColumn) {
+      const validationIssue = displayValue(row[validationIssueColumn]).trim();
+      if (validationIssue) {
+        issues.push(validationIssue);
+      }
+    }
 
     const subscriptionNo = displayValue(values.Subscription_No).trim();
     if (!subscriptionNo) {
@@ -221,7 +232,8 @@ export default function SubscriptionImport() {
     try {
       const response = await uploadImportRows(selectedFile);
       const detectedMapping = autoMapColumns(response.columns);
-      const scannedRows = scanRows(response.rows, detectedMapping);
+      const validationIssueColumn = response.columns.find((column) => normalizeName(column) === 'validationissue');
+      const scannedRows = scanRows(response.rows, detectedMapping, validationIssueColumn);
 
       setFilename(response.filename);
       setColumns(response.columns);

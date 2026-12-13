@@ -30,6 +30,7 @@ type ImportedRenewalRow = {
   rowNumber: number;
   original: ExcelPreviewRow;
   incoming: RowData;
+  validationIssue: string | null;
 };
 
 const subscriptionFields = [
@@ -214,11 +215,16 @@ export default function RenewalImport() {
         return;
       }
 
-      const importedRows = response.rows.map((row, index) => ({
-        rowNumber: index + 2,
-        original: row,
-        incoming: buildIncomingRow(row, mapping),
-      }));
+      const validationIssueColumn = response.columns.find((column) => normalizeName(column) === 'validationissue');
+      const importedRows = response.rows.map((row, index) => {
+        const rawIssue = validationIssueColumn ? displayValue(row[validationIssueColumn]).trim() : '';
+        return {
+          rowNumber: index + 2,
+          original: row,
+          incoming: buildIncomingRow(row, mapping),
+          validationIssue: rawIssue || null,
+        };
+      });
 
       setFilename(response.filename);
       setRows(importedRows);
@@ -358,6 +364,7 @@ export default function RenewalImport() {
                   renderItem={(item) => {
                     const row = item.page ? rows[item.page - 1] : undefined;
                     const isCommitted = Boolean(row && rowCommitMessages[row.rowNumber]);
+                    const hasIssue = Boolean(row && row.validationIssue && !isCommitted);
                     return (
                       <PaginationItem
                         {...item}
@@ -372,7 +379,17 @@ export default function RenewalImport() {
                                   color: 'success.contrastText',
                                 },
                               }
-                            : undefined
+                            : hasIssue
+                              ? {
+                                  bgcolor: 'warning.light',
+                                  color: 'warning.contrastText',
+                                  '&:hover': { bgcolor: 'warning.main' },
+                                  '&.Mui-selected': {
+                                    bgcolor: 'warning.main',
+                                    color: 'warning.contrastText',
+                                  },
+                                }
+                              : undefined
                         }
                       />
                     );
@@ -390,6 +407,10 @@ export default function RenewalImport() {
 
           {rowCommitMessages[currentRow.rowNumber] && (
             <Alert severity="success">{rowCommitMessages[currentRow.rowNumber]}</Alert>
+          )}
+
+          {currentRow.validationIssue && (
+            <Alert severity="warning">Validation Issue: {currentRow.validationIssue}</Alert>
           )}
 
           <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>

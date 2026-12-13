@@ -46,7 +46,6 @@ NEW_COLUMNS = [
 ]
 
 RENEWAL_COLUMNS = [
-    "RecordNo",
     "subscription_no",
     "ReceiptNo",
     "Subscription_Type",
@@ -175,10 +174,19 @@ def classify_subscription_type(value: Any) -> str | None:
     return None
 
 
-def build_new_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str, Any]:
+def build_new_row(
+    row: dict[str, Any],
+    mapping: dict[str, str],
+    subscription_no_override: str | None = None,
+) -> dict[str, Any]:
+    subscription_no = (
+        subscription_no_override
+        if subscription_no_override is not None
+        else row_value(row, mapping, "subscription_no")
+    )
     return uppercase_text_values(
         {
-            "Subscription_no": row_value(row, mapping, "subscription_no"),
+            "Subscription_no": subscription_no,
             "Receipt_No": row_value(row, mapping, "receipt_no"),
             "Subscription_Type": "NEW",
             "Renewal_No": None,
@@ -209,10 +217,18 @@ def build_new_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str, Any
     )
 
 
-def build_renewal_row(row: dict[str, Any], mapping: dict[str, str]) -> dict[str, Any]:
+def build_renewal_row(
+    row: dict[str, Any],
+    mapping: dict[str, str],
+    subscription_no_override: str | None = None,
+) -> dict[str, Any]:
+    subscription_no = (
+        subscription_no_override
+        if subscription_no_override is not None
+        else row_value(row, mapping, "subscription_no")
+    )
     return {
-        "RecordNo": row_value(row, mapping, "record_no"),
-        "subscription_no": row_value(row, mapping, "subscription_no"),
+        "subscription_no": subscription_no,
         "ReceiptNo": row_value(row, mapping, "receipt_no"),
         "Subscription_Type": "RENEWAL",
         "center": row_value(row, mapping, "center"),
@@ -283,6 +299,26 @@ def parse_row_classifications(raw: str | None) -> dict[str, str]:
         if normalized not in {"new", "renewal"}:
             raise HTTPException(status_code=400, detail=f"Invalid classification '{value}' for row '{key}'")
         cleaned[str(key)] = normalized
+    return cleaned
+
+
+def parse_subscription_no_overrides(raw: str | None) -> dict[str, str]:
+    if not raw or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="subscription_no_overrides must be valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise HTTPException(status_code=400, detail="subscription_no_overrides must be a JSON object")
+
+    cleaned: dict[str, str] = {}
+    for key, value in parsed.items():
+        if value is None:
+            continue
+        normalized = str(value).strip()
+        if normalized:
+            cleaned[str(key)] = normalized
     return cleaned
 
 
@@ -379,12 +415,14 @@ async def segregate_new_renewal(
     files: list[UploadFile] = File(...),
     default_classification: str | None = Form(None),
     row_classifications: str | None = Form(None),
+    subscription_no_overrides: str | None = Form(None),
 ) -> dict[str, Any]:
     if not files:
         raise HTTPException(status_code=400, detail="Upload at least one Excel file")
 
     parsed_default = parse_default_classification(default_classification)
     parsed_row_classifications = parse_row_classifications(row_classifications)
+    parsed_subscription_no_overrides = parse_subscription_no_overrides(subscription_no_overrides)
 
     new_rows: list[dict[str, Any]] = []
     renewal_rows: list[dict[str, Any]] = []
@@ -412,11 +450,24 @@ async def segregate_new_renewal(
                 or classify_subscription_type(raw_subscription_type)
                 or parsed_default
             )
+            subscription_no_override = parsed_subscription_no_overrides.get(row_key)
             if subscription_type == "new":
-                new_rows.append(with_source(build_new_row(row_dict, mapping), filename, index))
+                new_rows.append(
+                    with_source(
+                        build_new_row(row_dict, mapping, subscription_no_override=subscription_no_override),
+                        filename,
+                        index,
+                    )
+                )
                 source_new_count += 1
             elif subscription_type == "renewal":
-                renewal_rows.append(with_source(build_renewal_row(row_dict, mapping), filename, index))
+                renewal_rows.append(
+                    with_source(
+                        build_renewal_row(row_dict, mapping, subscription_no_override=subscription_no_override),
+                        filename,
+                        index,
+                    )
+                )
                 source_renewal_count += 1
             else:
                 unclassified_rows.append(

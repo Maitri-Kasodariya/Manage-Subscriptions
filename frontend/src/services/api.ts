@@ -170,6 +170,7 @@ export async function segregateNewRenewalExcel(
   options?: {
     defaultClassification?: SubscriptionClassification | '';
     rowClassifications?: Record<string, SubscriptionClassification>;
+    subscriptionNoOverrides?: Record<string, string>;
   },
 ) {
   const formData = new FormData();
@@ -179,6 +180,9 @@ export async function segregateNewRenewalExcel(
   }
   if (options?.rowClassifications && Object.keys(options.rowClassifications).length > 0) {
     formData.append('row_classifications', JSON.stringify(options.rowClassifications));
+  }
+  if (options?.subscriptionNoOverrides && Object.keys(options.subscriptionNoOverrides).length > 0) {
+    formData.append('subscription_no_overrides', JSON.stringify(options.subscriptionNoOverrides));
   }
 
   const response = await api.post<ExcelSegregationResponse>('/excel-management/new-renewal-segregation', formData, {
@@ -207,6 +211,7 @@ export async function exportValidatedExcel(payload: {
   filename: string | null;
   columns: string[];
   rows: ExcelPreviewRow[];
+  row_issues?: string[];
 }) {
   const response = await api.post<ExcelDownloadPayload>('/excel-validation/export', payload);
   return response.data;

@@ -1069,6 +1069,8 @@ def hand_delivery_language_counts(rows: list[dict[str, Any]]) -> dict[str, int]:
     counts = {language: 0 for language in HAND_DELIVERY_LANGUAGES}
     for row in rows:
         language = clean_text(row.get("Language")).upper()
+        if language == "GUJRATI":
+            language = "GUJARATI"
         if language in counts:
             counts[language] += 1
     return counts
