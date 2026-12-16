@@ -153,6 +153,7 @@ export default function RenewalImport() {
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(1);
   const [selectedFields, setSelectedFields] = useState<Record<number, string[]>>({});
+  const [defaultSelectedFields, setDefaultSelectedFields] = useState<string[]>([]);
   const [existingRecords, setExistingRecords] = useState<Record<string, Subscription | null>>({});
   const [loading, setLoading] = useState(false);
   const [existingLoading, setExistingLoading] = useState(false);
@@ -162,6 +163,7 @@ export default function RenewalImport() {
   const [rowCommitMessages, setRowCommitMessages] = useState<Record<number, string>>({});
 
   const currentRow = rows[page - 1];
+  const currentRowHasIssue = Boolean(currentRow?.validationIssue && !rowCommitMessages[currentRow.rowNumber]);
   const subscriptionNo = rowSubscriptionNo(currentRow);
   const existingRecord = subscriptionNo ? existingRecords[subscriptionNo] : null;
   const currentSelectedFields = currentRow ? selectedFields[currentRow.rowNumber] ?? [] : [];
@@ -230,7 +232,12 @@ export default function RenewalImport() {
       setRows(importedRows);
       setPage(1);
       setSelectedFields(
-        Object.fromEntries(importedRows.map((row) => [row.rowNumber, []])),
+        Object.fromEntries(
+          importedRows.map((row) => [
+            row.rowNumber,
+            defaultSelectedFields.filter((field) => field in row.incoming),
+          ]),
+        ),
       );
       setRowCommitMessages({});
       setMessage(`Imported ${response.total_rows} rows for renewal comparison.`);
@@ -252,6 +259,41 @@ export default function RenewalImport() {
         : currentFields.filter((currentField) => currentField !== field);
       return { ...current, [currentRow.rowNumber]: nextFields };
     });
+  }
+
+  function toggleDefaultField(field: string) {
+    const willSelect = !defaultSelectedFields.includes(field);
+    setDefaultSelectedFields((current) =>
+      willSelect ? [...new Set([...current, field])] : current.filter((item) => item !== field),
+    );
+    setSelectedFields((current) =>
+      Object.fromEntries(
+        rows.map((row) => {
+          const existing = current[row.rowNumber] ?? [];
+          if (willSelect) {
+            return [row.rowNumber, field in row.incoming ? [...new Set([...existing, field])] : existing];
+          }
+          return [row.rowNumber, existing.filter((item) => item !== field)];
+        }),
+      ),
+    );
+  }
+
+  function selectAllDefaultFields() {
+    setDefaultSelectedFields(compareFields);
+    setSelectedFields(
+      Object.fromEntries(
+        rows.map((row) => [
+          row.rowNumber,
+          compareFields.filter((field) => field in row.incoming),
+        ]),
+      ),
+    );
+  }
+
+  function clearDefaultFields() {
+    setDefaultSelectedFields([]);
+    setSelectedFields(Object.fromEntries(rows.map((row) => [row.rowNumber, []])));
   }
 
   async function handleCommitCurrent() {
@@ -294,14 +336,15 @@ export default function RenewalImport() {
 
       const updatedSubscription = await getSubscription(subscriptionNo);
       setExistingRecords((current) => ({ ...current, [subscriptionNo]: updatedSubscription }));
+      const displayRowNumber = currentRow.rowNumber - 1;
       setRowCommitMessages((current) => ({
         ...current,
-        [currentRow.rowNumber]: `Row ${currentRow.rowNumber} renewal committed successfully.`,
+        [currentRow.rowNumber]: `Row ${displayRowNumber} renewal committed successfully.`,
       }));
       setMessage(
         page < rows.length
-          ? `Row ${currentRow.rowNumber} committed successfully. Moved to next row.`
-          : `Row ${currentRow.rowNumber} committed successfully.`,
+          ? `Row ${displayRowNumber} committed successfully. Moved to next row.`
+          : `Row ${displayRowNumber} committed successfully.`,
       );
       if (page < rows.length) {
         setPage((currentPage) => currentPage + 1);
@@ -413,7 +456,62 @@ export default function RenewalImport() {
             <Alert severity="warning">Validation Issue: {currentRow.validationIssue}</Alert>
           )}
 
-          <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>
+          <Paper variant="outlined" sx={{ p: 2, borderRadius: 1 }}>
+            <Stack spacing={1.25}>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                spacing={1}
+                alignItems={{ sm: 'center' }}
+                justifyContent="space-between"
+              >
+                <Box>
+                  <Typography variant="subtitle2">Default Fields for All Records</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Click fields to tick or untick them by default across all {rows.length} records.
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                  <Button size="small" variant="outlined" onClick={selectAllDefaultFields} disabled={committing}>
+                    Select All
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="text"
+                    onClick={clearDefaultFields}
+                    disabled={committing || defaultSelectedFields.length === 0}
+                  >
+                    Clear All
+                  </Button>
+                </Stack>
+              </Stack>
+              <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                {compareFields.map((field) => {
+                  const isSelected = defaultSelectedFields.includes(field);
+                  return (
+                    <Chip
+                      key={field}
+                      size="small"
+                      label={field}
+                      color={isSelected ? 'primary' : 'default'}
+                      variant={isSelected ? 'filled' : 'outlined'}
+                      onClick={() => toggleDefaultField(field)}
+                      disabled={committing}
+                    />
+                  );
+                })}
+              </Stack>
+            </Stack>
+          </Paper>
+
+          <Paper
+            variant="outlined"
+            sx={{
+              borderRadius: 1,
+              overflow: 'hidden',
+              bgcolor: currentRowHasIssue ? '#fffbe6' : undefined,
+              borderColor: currentRowHasIssue ? 'warning.light' : undefined,
+            }}
+          >
             <Box sx={{ px: 2, py: 1.5 }}>
               <Typography variant="h6">Field Comparison</Typography>
               <Typography variant="body2" color="text.secondary">
@@ -424,10 +522,14 @@ export default function RenewalImport() {
               <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', width: '100%' }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ width: 52 }}>Use</TableCell>
-                    <TableCell sx={{ width: '20%' }}>Field</TableCell>
-                    <TableCell>Existing Database Value</TableCell>
-                    <TableCell>Incoming Excel Value</TableCell>
+                    <TableCell sx={{ width: 52, bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>Use</TableCell>
+                    <TableCell sx={{ width: '20%', bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>Field</TableCell>
+                    <TableCell sx={{ bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>
+                      Existing Database Value
+                    </TableCell>
+                    <TableCell sx={{ bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>
+                      Incoming Excel Value
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
