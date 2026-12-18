@@ -6,7 +6,10 @@ import json
 from pathlib import Path
 import re
 from typing import Any
+import xml.etree.ElementTree as ET
+import zipfile
 
+import openpyxl
 import pandas as pd
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
@@ -70,6 +73,14 @@ RENEWAL_COLUMNS = [
 ]
 
 PREVIEW_LIMIT = 100
+EXCEL_MANAGEMENT_EXTENSIONS = {*ALLOWED_EXTENSIONS, ".ods"}
+
+ODS_NS = {
+    "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "table": "urn:oasis:names:tc:opendocument:xmlns:table:1.0",
+    "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "style": "urn:oasis:names:tc:opendocument:xmlns:style:1.0",
+}
 
 
 def normalize_header(value: str) -> str:
@@ -296,7 +307,7 @@ def parse_row_classifications(raw: str | None) -> dict[str, str]:
         normalized = str(value).strip().lower()
         if not normalized:
             continue
-        if normalized not in {"new", "renewal"}:
+        if normalized not in {"new", "renewal", "unclassified"}:
             raise HTTPException(status_code=400, detail=f"Invalid classification '{value}' for row '{key}'")
         cleaned[str(key)] = normalized
     return cleaned
@@ -328,8 +339,11 @@ def build_unclassified_row(
     source_file: str,
     row_number: int,
     raw_subscription_type: Any,
+    manually_unclassified: bool = False,
 ) -> dict[str, Any]:
-    if "subscription_type" not in mapping:
+    if manually_unclassified:
+        reason = "manual"
+    elif "subscription_type" not in mapping:
         reason = "missing_column"
     elif not normalize_text(raw_subscription_type):
         reason = "empty"
@@ -370,16 +384,133 @@ def deduplicate_headers(raw_headers: list[Any]) -> list[str]:
     return columns
 
 
+def first_visible_sheet_name(content: bytes, extension: str) -> str | int:
+    """Return the first visible sheet name for .xlsx workbooks, falling back to index 0."""
+    if extension not in {".xlsx", ".xlsm"}:
+        return 0
+    try:
+        workbook = openpyxl.load_workbook(BytesIO(content), read_only=True, data_only=True)
+        try:
+            for sheet in workbook.worksheets:
+                if getattr(sheet, "sheet_state", "visible") == "visible":
+                    return sheet.title
+        finally:
+            workbook.close()
+    except Exception:
+        return 0
+    return 0
+
+
+def extract_ods_cell_value(cell: ET.Element) -> Any:
+    value_type = cell.attrib.get(f"{{{ODS_NS['office']}}}value-type")
+    if value_type in {"float", "currency", "percentage"}:
+        raw_num = cell.attrib.get(f"{{{ODS_NS['office']}}}value")
+        if raw_num is not None:
+            try:
+                num = float(raw_num)
+                return int(num) if num.is_integer() else num
+            except ValueError:
+                return raw_num
+    elif value_type == "boolean":
+        raw_bool = cell.attrib.get(f"{{{ODS_NS['office']}}}boolean-value")
+        if raw_bool is not None:
+            return raw_bool.lower() == "true"
+    elif value_type == "date":
+        raw_date = cell.attrib.get(f"{{{ODS_NS['office']}}}date-value")
+        if raw_date is not None:
+            return raw_date
+
+    paragraphs = cell.findall("text:p", ODS_NS)
+    if paragraphs:
+        text = "\n".join("".join(p.itertext()) for p in paragraphs)
+    else:
+        text = "".join(cell.itertext())
+    return text if text != "" else None
+
+
+def read_ods_to_dataframe(content: bytes) -> pd.DataFrame:
+    """Parse the first visible sheet of an .ods file into a raw DataFrame (header=None)."""
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        if "content.xml" not in archive.namelist():
+            raise ValueError("Missing content.xml in ODS archive")
+        root = ET.fromstring(archive.read("content.xml"))
+
+    hidden_styles: set[str] = set()
+    for style in root.findall(".//office:automatic-styles/style:style", ODS_NS):
+        style_name = style.attrib.get(f"{{{ODS_NS['style']}}}name")
+        table_props = style.find("style:table-properties", ODS_NS)
+        if style_name and table_props is not None:
+            if table_props.attrib.get(f"{{{ODS_NS['table']}}}display") == "false":
+                hidden_styles.add(style_name)
+
+    tables = root.findall(".//office:spreadsheet/table:table", ODS_NS)
+    if not tables:
+        return pd.DataFrame()
+
+    target_table = next(
+        (t for t in tables if t.attrib.get(f"{{{ODS_NS['table']}}}style-name") not in hidden_styles),
+        tables[0],
+    )
+
+    rows: list[list[Any]] = []
+    pending_empty_rows = 0
+    max_cols = 0
+
+    for row_el in target_table.findall("table:table-row", ODS_NS):
+        row_repeat = int(row_el.attrib.get(f"{{{ODS_NS['table']}}}number-rows-repeated", "1") or "1")
+        row_values: list[Any] = []
+        pending_empty_cols = 0
+
+        for child in row_el:
+            tag = child.tag
+            if tag not in {
+                f"{{{ODS_NS['table']}}}table-cell",
+                f"{{{ODS_NS['table']}}}covered-table-cell",
+            }:
+                continue
+            col_repeat = int(child.attrib.get(f"{{{ODS_NS['table']}}}number-columns-repeated", "1") or "1")
+            val = None if tag.endswith("covered-table-cell") else extract_ods_cell_value(child)
+            if val is None:
+                pending_empty_cols += col_repeat
+            else:
+                if pending_empty_cols:
+                    row_values.extend([None] * pending_empty_cols)
+                    pending_empty_cols = 0
+                row_values.extend([val] * col_repeat)
+
+        if not row_values:
+            pending_empty_rows += row_repeat
+            continue
+
+        if pending_empty_rows:
+            rows.extend([[] for _ in range(pending_empty_rows)])
+            pending_empty_rows = 0
+
+        max_cols = max(max_cols, len(row_values))
+        for _ in range(row_repeat):
+            rows.append(list(row_values))
+
+    if not rows:
+        return pd.DataFrame()
+
+    normalized_rows = [r + [None] * (max_cols - len(r)) for r in rows]
+    return pd.DataFrame(normalized_rows)
+
+
 def read_excel_with_detected_header(file: UploadFile, content: bytes) -> tuple[pd.DataFrame, int]:
     extension = Path(file.filename or "").suffix.lower()
-    if extension not in ALLOWED_EXTENSIONS:
-        raise HTTPException(status_code=400, detail="Only .xlsx and .xls files are supported")
+    if extension not in EXCEL_MANAGEMENT_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Only .xlsx, .xls, and .ods files are supported")
 
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty")
 
     try:
-        raw_df = pd.read_excel(BytesIO(content), header=None)
+        if extension == ".ods":
+            raw_df = read_ods_to_dataframe(content)
+        else:
+            sheet_name = first_visible_sheet_name(content, extension)
+            raw_df = pd.read_excel(BytesIO(content), sheet_name=sheet_name, header=None)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Unable to read Excel file: {exc}") from exc
 
@@ -406,8 +537,29 @@ def read_excel_with_detected_header(file: UploadFile, content: bytes) -> tuple[p
     return data_df, header_idx + 2
 
 
+CORE_RECORD_FIELDS = (
+    "receipt_no",
+    "subscription_type",
+    "subscription_no",
+    "first_name",
+    "middle_name",
+    "last_name",
+    "address",
+    "phone",
+    "mobile",
+)
+
+
 def is_blank_row(row_dict: dict[str, Any]) -> bool:
     return all(value is None or (isinstance(value, str) and not value.strip()) for value in row_dict.values())
+
+
+def is_placeholder_row(row_dict: dict[str, Any], mapping: dict[str, str]) -> bool:
+    """Skip template/summary rows that lack any subscriber or receipt identity."""
+    mapped_core_fields = [field for field in CORE_RECORD_FIELDS if field in mapping]
+    if not mapped_core_fields:
+        return False
+    return all(not normalize_text(row_value(row_dict, mapping, field)) for field in mapped_core_fields)
 
 
 @router.post("/new-renewal-segregation")
@@ -441,7 +593,7 @@ async def segregate_new_renewal(
         source_unclassified_count = 0
         for index, row in enumerate(dataframe.to_dict(orient="records"), start=first_data_row_number):
             row_dict = {str(key): clean_cell_value(value) for key, value in row.items()}
-            if is_blank_row(row_dict):
+            if is_blank_row(row_dict) or is_placeholder_row(row_dict, mapping):
                 continue
             raw_subscription_type = row_value(row_dict, mapping, "subscription_type")
             row_key = f"{filename}::{index}"
@@ -468,7 +620,14 @@ async def segregate_new_renewal(
                 source_renewal_count += 1
             else:
                 unclassified_rows.append(
-                    build_unclassified_row(row_dict, mapping, filename, index, raw_subscription_type)
+                    build_unclassified_row(
+                        row_dict,
+                        mapping,
+                        filename,
+                        index,
+                        raw_subscription_type,
+                        manually_unclassified=(subscription_type == "unclassified"),
+                    )
                 )
                 source_unclassified_count += 1
 

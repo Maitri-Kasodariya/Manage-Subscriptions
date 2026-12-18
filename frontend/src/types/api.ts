@@ -26,13 +26,14 @@ export type ExcelDownloadPayload = {
 };
 
 export type SubscriptionClassification = 'new' | 'renewal';
+export type RowClassification = SubscriptionClassification | 'unclassified';
 
 export type UnclassifiedExcelRow = {
   key: string;
   source_file: string;
   row_number: number;
   subscription_type: string | number | boolean | null;
-  reason: 'missing_column' | 'empty' | 'unrecognized';
+  reason: 'missing_column' | 'empty' | 'unrecognized' | 'manual';
   subscription_no: string | number | boolean | null;
   receipt_no: string | number | boolean | null;
   name: string | null;

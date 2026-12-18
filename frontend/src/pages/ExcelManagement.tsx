@@ -33,6 +33,7 @@ import type {
   ExcelDownloadPayload,
   ExcelPreviewRow,
   ExcelSegregationResponse,
+  RowClassification,
   SubscriptionClassification,
   UnclassifiedExcelRow,
 } from '../types/api';
@@ -40,6 +41,7 @@ import type {
 type PreviewKind = 'new' | 'renewal' | 'unclassified';
 
 function formatUnclassifiedReason(row: UnclassifiedExcelRow) {
+  if (row.reason === 'manual') return 'Moved manually';
   if (row.reason === 'missing_column') return 'Missing column';
   if (row.reason === 'empty') return 'Empty';
   return `Unrecognized (${displayValue(row.subscription_type)})`;
@@ -85,6 +87,8 @@ function PreviewTable({
   onMoveToRenewal,
   onMoveSelectedToRenewal,
   onMoveToNew,
+  onMoveToUnclassified,
+  onMoveSelectedToUnclassified,
   onStartEditSubNo,
   onChangeEditSubNo,
   onSaveEditSubNo,
@@ -103,65 +107,82 @@ function PreviewTable({
   onMoveToRenewal?: (rowKey: string) => void;
   onMoveSelectedToRenewal?: () => void;
   onMoveToNew?: (rowKey: string) => void;
+  onMoveToUnclassified?: (rowKey: string) => void;
+  onMoveSelectedToUnclassified?: () => void;
   onStartEditSubNo?: (rowKey: string, currentValue: unknown) => void;
   onChangeEditSubNo?: (value: string) => void;
   onSaveEditSubNo?: () => void;
   onCancelEditSubNo?: () => void;
 }) {
   const canMoveToRenewal = Boolean(onMoveToRenewal);
+  const canMoveToUnclassified = Boolean(onMoveToUnclassified);
+  const showSelection = canMoveToRenewal || canMoveToUnclassified;
   const hasMovedRowsInView = Boolean(
     onMoveToNew && movedRowKeys && rows.some((row) => movedRowKeys.has(getPreviewRowKey(row))),
   );
+  const showActionColumn = canMoveToRenewal || canMoveToUnclassified || hasMovedRowsInView;
   const allVisibleSelected =
-    canMoveToRenewal &&
+    showSelection &&
     rows.length > 0 &&
     Boolean(selectedRowKeys) &&
     rows.every((row) => selectedRowKeys?.has(getPreviewRowKey(row)));
   const someVisibleSelected =
-    canMoveToRenewal &&
+    showSelection &&
     Boolean(selectedRowKeys) &&
     rows.some((row) => selectedRowKeys?.has(getPreviewRowKey(row)));
   const selectedCount = selectedRowKeys?.size ?? 0;
 
   return (
     <>
-      {canMoveToRenewal && rows.length > 0 && (
+      {showSelection && rows.length > 0 && (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} sx={{ mb: 1.5 }}>
           <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
-            Need to move New records to Renewal? Mark individual rows or select multiple to shift them to the Renewal
-            sheet.
+            {canMoveToRenewal
+              ? 'Need to move New records to Renewal or Unclassified? Mark individual rows or select multiple.'
+              : 'Need to move Renewal records to Unclassified? Mark individual rows or select multiple.'}
           </Typography>
-          <Button
-            size="small"
-            variant="outlined"
-            color="primary"
-            disabled={loading || selectedCount === 0}
-            onClick={onMoveSelectedToRenewal}
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
-          >
-            Shift Selected to Renewal ({selectedCount})
-          </Button>
+          {canMoveToRenewal && onMoveSelectedToRenewal && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="primary"
+              disabled={loading || selectedCount === 0}
+              onClick={onMoveSelectedToRenewal}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              Shift Selected to Renewal ({selectedCount})
+            </Button>
+          )}
+          {canMoveToUnclassified && onMoveSelectedToUnclassified && (
+            <Button
+              size="small"
+              variant="outlined"
+              color="warning"
+              disabled={loading || selectedCount === 0}
+              onClick={onMoveSelectedToUnclassified}
+              sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
+            >
+              Move Selected to Unclassified ({selectedCount})
+            </Button>
+          )}
         </Stack>
       )}
       <TableContainer sx={{ maxHeight: 520 }}>
         <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
-              {canMoveToRenewal && (
-                <>
-                  <TableCell padding="checkbox">
-                    <Checkbox
-                      size="small"
-                      checked={allVisibleSelected}
-                      indeterminate={someVisibleSelected && !allVisibleSelected}
-                      onChange={(event) => onToggleAllSelection?.(event.target.checked)}
-                      disabled={loading || rows.length === 0}
-                    />
-                  </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>Action</TableCell>
-                </>
+              {showSelection && (
+                <TableCell padding="checkbox">
+                  <Checkbox
+                    size="small"
+                    checked={allVisibleSelected}
+                    indeterminate={someVisibleSelected && !allVisibleSelected}
+                    onChange={(event) => onToggleAllSelection?.(event.target.checked)}
+                    disabled={loading || rows.length === 0}
+                  />
+                </TableCell>
               )}
-              {hasMovedRowsInView && <TableCell sx={{ whiteSpace: 'nowrap' }}>Action</TableCell>}
+              {showActionColumn && <TableCell sx={{ whiteSpace: 'nowrap' }}>Action</TableCell>}
               {columns.map((column) => (
                 <TableCell key={column}>{column}</TableCell>
               ))}
@@ -178,41 +199,52 @@ function PreviewTable({
                   hover
                   sx={isMovedRow ? { bgcolor: 'action.hover' } : undefined}
                 >
-                  {canMoveToRenewal && (
-                    <>
-                      <TableCell padding="checkbox">
-                        <Checkbox
-                          size="small"
-                          checked={selectedRowKeys?.has(rowKey) ?? false}
-                          onChange={(event) => onToggleRowSelection?.(rowKey, event.target.checked)}
-                          disabled={loading}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                        <Button
-                          size="small"
-                          variant="text"
-                          disabled={loading}
-                          onClick={() => onMoveToRenewal?.(rowKey)}
-                        >
-                          Mark as Renewal
-                        </Button>
-                      </TableCell>
-                    </>
+                  {showSelection && (
+                    <TableCell padding="checkbox">
+                      <Checkbox
+                        size="small"
+                        checked={selectedRowKeys?.has(rowKey) ?? false}
+                        onChange={(event) => onToggleRowSelection?.(rowKey, event.target.checked)}
+                        disabled={loading}
+                      />
+                    </TableCell>
                   )}
-                  {hasMovedRowsInView && (
+                  {showActionColumn && (
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                      {isMovedRow && (
-                        <Button
-                          size="small"
-                          variant="text"
-                          color="warning"
-                          disabled={loading}
-                          onClick={() => onMoveToNew?.(rowKey)}
-                        >
-                          Move Back to New
-                        </Button>
-                      )}
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        {canMoveToRenewal && (
+                          <Button
+                            size="small"
+                            variant="text"
+                            disabled={loading}
+                            onClick={() => onMoveToRenewal?.(rowKey)}
+                          >
+                            Mark as Renewal
+                          </Button>
+                        )}
+                        {isMovedRow && onMoveToNew && (
+                          <Button
+                            size="small"
+                            variant="text"
+                            color="warning"
+                            disabled={loading}
+                            onClick={() => onMoveToNew(rowKey)}
+                          >
+                            Move Back to New
+                          </Button>
+                        )}
+                        {canMoveToUnclassified && (
+                          <Button
+                            size="small"
+                            variant="text"
+                            color="warning"
+                            disabled={loading}
+                            onClick={() => onMoveToUnclassified?.(rowKey)}
+                          >
+                            Move to Unclassified
+                          </Button>
+                        )}
+                      </Stack>
                     </TableCell>
                   )}
                   {columns.map((column) => {
@@ -421,9 +453,10 @@ function UnclassifiedTable({
 
 export default function ExcelManagement() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [rowClassifications, setRowClassifications] = useState<Record<string, SubscriptionClassification>>({});
+  const [rowClassifications, setRowClassifications] = useState<Record<string, RowClassification>>({});
   const [pendingClassifications, setPendingClassifications] = useState<Record<string, SubscriptionClassification>>({});
   const [selectedNewRowKeys, setSelectedNewRowKeys] = useState<Set<string>>(new Set());
+  const [selectedRenewalRowKeys, setSelectedRenewalRowKeys] = useState<Set<string>>(new Set());
   const [subscriptionNoOverrides, setSubscriptionNoOverrides] = useState<Record<string, string>>({});
   const [editingSubNoRowKey, setEditingSubNoRowKey] = useState<string | null>(null);
   const [editingSubNoValue, setEditingSubNoValue] = useState('');
@@ -459,6 +492,7 @@ export default function ExcelManagement() {
     setRowClassifications({});
     setPendingClassifications({});
     setSelectedNewRowKeys(new Set());
+    setSelectedRenewalRowKeys(new Set());
     setSubscriptionNoOverrides({});
     setEditingSubNoRowKey(null);
     setEditingSubNoValue('');
@@ -490,7 +524,7 @@ export default function ExcelManagement() {
   }
 
   async function runSegregate(
-    nextRowClassifications: Record<string, SubscriptionClassification>,
+    nextRowClassifications: Record<string, RowClassification>,
     nextSubscriptionNoOverrides: Record<string, string> = subscriptionNoOverrides,
   ) {
     if (selectedFiles.length === 0) {
@@ -512,6 +546,7 @@ export default function ExcelManagement() {
       setSubscriptionNoOverrides(nextSubscriptionNoOverrides);
       setPendingClassifications({});
       setSelectedNewRowKeys(new Set());
+      setSelectedRenewalRowKeys(new Set());
       setEditingSubNoRowKey(null);
       setEditingSubNoValue('');
 
@@ -589,6 +624,27 @@ export default function ExcelManagement() {
     setSelectedNewRowKeys(new Set(result.new.rows.map((row) => getPreviewRowKey(row))));
   }
 
+  function handleToggleRenewalRowSelection(rowKey: string, checked: boolean) {
+    setSelectedRenewalRowKeys((current) => {
+      const next = new Set(current);
+      if (checked) {
+        next.add(rowKey);
+      } else {
+        next.delete(rowKey);
+      }
+      return next;
+    });
+  }
+
+  function handleToggleAllRenewalSelection(checked: boolean) {
+    if (!result) return;
+    if (!checked) {
+      setSelectedRenewalRowKeys(new Set());
+      return;
+    }
+    setSelectedRenewalRowKeys(new Set(result.renewal.rows.map((row) => getPreviewRowKey(row))));
+  }
+
   function handleMoveNewRowToRenewal(rowKey: string) {
     void runSegregate({ ...rowClassifications, [rowKey]: 'renewal' });
   }
@@ -606,6 +662,24 @@ export default function ExcelManagement() {
     const nextOverrides = { ...subscriptionNoOverrides };
     delete nextOverrides[rowKey];
     void runSegregate({ ...rowClassifications, [rowKey]: 'new' }, nextOverrides);
+  }
+
+  function handleMoveRowToUnclassified(rowKey: string) {
+    const nextOverrides = { ...subscriptionNoOverrides };
+    delete nextOverrides[rowKey];
+    void runSegregate({ ...rowClassifications, [rowKey]: 'unclassified' }, nextOverrides);
+  }
+
+  function handleMoveSelectedToUnclassified(kind: 'new' | 'renewal') {
+    const sourceKeys = kind === 'new' ? selectedNewRowKeys : selectedRenewalRowKeys;
+    if (sourceKeys.size === 0) return;
+    const merged = { ...rowClassifications };
+    const nextOverrides = { ...subscriptionNoOverrides };
+    sourceKeys.forEach((rowKey) => {
+      merged[rowKey] = 'unclassified';
+      delete nextOverrides[rowKey];
+    });
+    void runSegregate(merged, nextOverrides);
   }
 
   function handleStartEditSubNo(rowKey: string, currentValue: unknown) {
@@ -657,7 +731,7 @@ export default function ExcelManagement() {
                 hidden
                 multiple
                 type="file"
-                accept=".xlsx,.xls"
+                accept=".xlsx,.xls,.ods"
                 onChange={(event) => {
                   handleFileChange(event.target.files);
                   event.currentTarget.value = '';
@@ -826,15 +900,23 @@ export default function ExcelManagement() {
                     rows={preview.rows}
                     totalRows={preview.total_rows}
                     loading={loading}
-                    selectedRowKeys={activePreview === 'new' ? selectedNewRowKeys : undefined}
+                    selectedRowKeys={activePreview === 'new' ? selectedNewRowKeys : selectedRenewalRowKeys}
                     movedRowKeys={activePreview === 'renewal' ? movedToRenewalKeys : undefined}
                     editingSubNoRowKey={activePreview === 'renewal' ? editingSubNoRowKey : null}
                     editingSubNoValue={editingSubNoValue}
-                    onToggleRowSelection={activePreview === 'new' ? handleToggleNewRowSelection : undefined}
-                    onToggleAllSelection={activePreview === 'new' ? handleToggleAllNewSelection : undefined}
+                    onToggleRowSelection={
+                      activePreview === 'new' ? handleToggleNewRowSelection : handleToggleRenewalRowSelection
+                    }
+                    onToggleAllSelection={
+                      activePreview === 'new' ? handleToggleAllNewSelection : handleToggleAllRenewalSelection
+                    }
                     onMoveToRenewal={activePreview === 'new' ? handleMoveNewRowToRenewal : undefined}
                     onMoveSelectedToRenewal={activePreview === 'new' ? handleMoveSelectedNewToRenewal : undefined}
                     onMoveToNew={activePreview === 'renewal' ? handleMoveRenewalRowBackToNew : undefined}
+                    onMoveToUnclassified={handleMoveRowToUnclassified}
+                    onMoveSelectedToUnclassified={() =>
+                      handleMoveSelectedToUnclassified(activePreview === 'new' ? 'new' : 'renewal')
+                    }
                     onStartEditSubNo={activePreview === 'renewal' ? handleStartEditSubNo : undefined}
                     onChangeEditSubNo={setEditingSubNoValue}
                     onSaveEditSubNo={handleSaveEditSubNo}

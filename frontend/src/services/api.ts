@@ -13,6 +13,7 @@ import type {
   HealthResponse,
   PaginatedResponse,
   Subscription,
+  RowClassification,
   SubscriptionClassification,
   SubscriptionCreate,
   SubscriptionExistsResponse,
@@ -169,7 +170,7 @@ export async function segregateNewRenewalExcel(
   files: File[],
   options?: {
     defaultClassification?: SubscriptionClassification | '';
-    rowClassifications?: Record<string, SubscriptionClassification>;
+    rowClassifications?: Record<string, RowClassification>;
     subscriptionNoOverrides?: Record<string, string>;
   },
 ) {
