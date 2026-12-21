@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import date, datetime
 from io import BytesIO
 import json
 from pathlib import Path
@@ -174,6 +175,29 @@ def normalize_language_value(value: Any) -> Any:
     return value
 
 
+def format_excel_date_dd_mm_yyyy(value: Any) -> Any:
+    """Format date/datetime/ISO strings as dd-mm-yyyy, preserving non-date strings."""
+    if value is None or pd.isna(value):
+        return None
+    if isinstance(value, (datetime, date)):
+        return value.strftime("%d-%m-%Y")
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%d-%m-%Y")
+        except ValueError:
+            pass
+        for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+            try:
+                return datetime.strptime(text, fmt).strftime("%d-%m-%Y")
+            except ValueError:
+                continue
+        return value
+    return value
+
+
 def classify_subscription_type(value: Any) -> str | None:
     normalized = normalize_text(value).lower()
     if not normalized:
@@ -217,8 +241,8 @@ def build_new_row(
             "MobileNo": row_value(row, mapping, "mobile"),
             "Booked_At_Center": row_value(row, mapping, "booked_at_center"),
             "Subscription_No_of_year": row_value(row, mapping, "subscription_years"),
-            "Sub_StartDate": row_value(row, mapping, "start_date"),
-            "Sub_ExpDate": row_value(row, mapping, "expiry_date"),
+            "Sub_StartDate": format_excel_date_dd_mm_yyyy(row_value(row, mapping, "start_date")),
+            "Sub_ExpDate": format_excel_date_dd_mm_yyyy(row_value(row, mapping, "expiry_date")),
             "Sub_NoOfCopies": row_value(row, mapping, "copies"),
             "Copy_Issued": row_value(row, mapping, "copy_issued"),
             "Comments": row_value(row, mapping, "comments"),
@@ -238,29 +262,31 @@ def build_renewal_row(
         if subscription_no_override is not None
         else row_value(row, mapping, "subscription_no")
     )
-    return {
-        "subscription_no": subscription_no,
-        "ReceiptNo": row_value(row, mapping, "receipt_no"),
-        "Subscription_Type": "RENEWAL",
-        "center": row_value(row, mapping, "center"),
-        "language": normalize_language_value(row_value(row, mapping, "language")),
-        "Title": row_value(row, mapping, "title"),
-        "fname": row_value(row, mapping, "first_name"),
-        "mname": row_value(row, mapping, "middle_name"),
-        "lname": row_value(row, mapping, "last_name"),
-        "address": row_value(row, mapping, "address"),
-        "pin": row_value(row, mapping, "pin"),
-        "City": row_value(row, mapping, "city"),
-        "State": row_value(row, mapping, "state"),
-        "Country": row_value(row, mapping, "country"),
-        "SadhakPhoneNo": row_value(row, mapping, "phone"),
-        "SadhakMobileno": row_value(row, mapping, "mobile"),
-        "NoOf": row_value(row, mapping, "subscription_years"),
-        "Copy_Issued": row_value(row, mapping, "copy_issued"),
-        "Remarks": combined_remarks(row, mapping),
-        "ACCOUNTNO": row_value(row, mapping, "account"),
-        "BOOKED AT CENTER": row_value(row, mapping, "booked_at_center"),
-    }
+    return uppercase_text_values(
+        {
+            "subscription_no": subscription_no,
+            "ReceiptNo": row_value(row, mapping, "receipt_no"),
+            "Subscription_Type": "RENEWAL",
+            "center": row_value(row, mapping, "center"),
+            "language": normalize_language_value(row_value(row, mapping, "language")),
+            "Title": row_value(row, mapping, "title"),
+            "fname": row_value(row, mapping, "first_name"),
+            "mname": row_value(row, mapping, "middle_name"),
+            "lname": row_value(row, mapping, "last_name"),
+            "address": row_value(row, mapping, "address"),
+            "pin": row_value(row, mapping, "pin"),
+            "City": row_value(row, mapping, "city"),
+            "State": row_value(row, mapping, "state"),
+            "Country": row_value(row, mapping, "country"),
+            "SadhakPhoneNo": row_value(row, mapping, "phone"),
+            "SadhakMobileno": row_value(row, mapping, "mobile"),
+            "NoOf": row_value(row, mapping, "subscription_years"),
+            "Copy_Issued": row_value(row, mapping, "copy_issued"),
+            "Remarks": combined_remarks(row, mapping),
+            "ACCOUNTNO": row_value(row, mapping, "account"),
+            "BOOKED AT CENTER": row_value(row, mapping, "booked_at_center"),
+        }
+    )
 
 
 def excel_file_payload(rows: list[dict[str, Any]], columns: list[str], filename: str) -> dict[str, str]:
@@ -359,14 +385,18 @@ def build_unclassified_row(
         "key": f"{source_file}::{row_number}",
         "source_file": source_file,
         "row_number": row_number,
-        "subscription_type": raw_subscription_type,
         "reason": reason,
-        "subscription_no": row_value(row_dict, mapping, "subscription_no"),
-        "receipt_no": row_value(row_dict, mapping, "receipt_no"),
-        "name": " ".join(part for part in name_parts if part) or None,
-        "center": row_value(row_dict, mapping, "center"),
-        "city": row_value(row_dict, mapping, "city"),
-        "mobile": row_value(row_dict, mapping, "mobile"),
+        **uppercase_text_values(
+            {
+                "subscription_type": raw_subscription_type,
+                "subscription_no": row_value(row_dict, mapping, "subscription_no"),
+                "receipt_no": row_value(row_dict, mapping, "receipt_no"),
+                "name": " ".join(part for part in name_parts if part) or None,
+                "center": row_value(row_dict, mapping, "center"),
+                "city": row_value(row_dict, mapping, "city"),
+                "mobile": row_value(row_dict, mapping, "mobile"),
+            }
+        ),
     }
 
 
@@ -614,8 +644,6 @@ async def segregate_new_renewal(
                 source_new_count += 1
             elif subscription_type == "renewal":
                 renewal_row = build_renewal_row(row_dict, mapping, subscription_no_override=subscription_no_override)
-                if row_key in parsed_row_classifications:
-                    renewal_row = uppercase_text_values(renewal_row)
                 renewal_rows.append(with_source(renewal_row, filename, index))
                 source_renewal_count += 1
             else:

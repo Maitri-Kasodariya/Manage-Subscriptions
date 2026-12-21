@@ -1,4 +1,5 @@
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
+import DownloadIcon from '@mui/icons-material/Download';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import {
   Alert,
@@ -21,8 +22,8 @@ import {
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
-import { commitImportRows, getSubscription, uploadImportRows } from '../services/api';
-import type { ExcelPreviewRow, Subscription } from '../types/api';
+import { commitImportRows, exportRenewalStatusExcel, getSubscription, uploadImportRows } from '../services/api';
+import type { ExcelDownloadPayload, ExcelPreviewRow, RenewalRowStatus, Subscription } from '../types/api';
 
 type RowData = Record<string, string | number | boolean | null>;
 
@@ -147,8 +148,26 @@ function rowSubscriptionNo(row?: ImportedRenewalRow) {
   return value === null || value === undefined ? '' : String(value).trim();
 }
 
+function downloadExcel(payload: ExcelDownloadPayload) {
+  const binary = window.atob(payload.base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: payload.content_type });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = payload.filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export default function RenewalImport() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [columns, setColumns] = useState<string[]>([]);
   const [rows, setRows] = useState<ImportedRenewalRow[]>([]);
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(1);
@@ -158,9 +177,11 @@ export default function RenewalImport() {
   const [loading, setLoading] = useState(false);
   const [existingLoading, setExistingLoading] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rowCommitMessages, setRowCommitMessages] = useState<Record<number, string>>({});
+  const [rowCommitErrors, setRowCommitErrors] = useState<Record<number, string>>({});
 
   const currentRow = rows[page - 1];
   const currentRowHasIssue = Boolean(currentRow?.validationIssue && !rowCommitMessages[currentRow.rowNumber]);
@@ -188,12 +209,14 @@ export default function RenewalImport() {
 
   function handleFileChange(fileList: FileList | null) {
     setSelectedFile(fileList?.[0] ?? null);
+    setColumns([]);
     setRows([]);
     setFilename('');
     setPage(1);
     setSelectedFields({});
     setExistingRecords({});
     setRowCommitMessages({});
+    setRowCommitErrors({});
     setMessage(null);
     setError(null);
   }
@@ -229,6 +252,7 @@ export default function RenewalImport() {
       });
 
       setFilename(response.filename);
+      setColumns(response.columns);
       setRows(importedRows);
       setPage(1);
       setSelectedFields(
@@ -240,6 +264,7 @@ export default function RenewalImport() {
         ),
       );
       setRowCommitMessages({});
+      setRowCommitErrors({});
       setMessage(`Imported ${response.total_rows} rows for renewal comparison.`);
     } catch (err) {
       setRows([]);
@@ -330,13 +355,21 @@ export default function RenewalImport() {
       ]);
       const result = response.results[0];
       if (result?.status === 'failed') {
-        setError(result.error ?? 'Commit failed');
+        const failureMessage = result.error ?? 'Commit failed';
+        setRowCommitErrors((current) => ({ ...current, [currentRow.rowNumber]: failureMessage }));
+        setError(failureMessage);
         return;
       }
 
       const updatedSubscription = await getSubscription(subscriptionNo);
       setExistingRecords((current) => ({ ...current, [subscriptionNo]: updatedSubscription }));
       const displayRowNumber = currentRow.rowNumber - 1;
+      setRowCommitErrors((current) => {
+        if (!(currentRow.rowNumber in current)) return current;
+        const next = { ...current };
+        delete next[currentRow.rowNumber];
+        return next;
+      });
       setRowCommitMessages((current) => ({
         ...current,
         [currentRow.rowNumber]: `Row ${displayRowNumber} renewal committed successfully.`,
@@ -350,9 +383,37 @@ export default function RenewalImport() {
         setPage((currentPage) => currentPage + 1);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to commit renewal row');
+      const failureMessage = err instanceof Error ? err.message : 'Unable to commit renewal row';
+      setRowCommitErrors((current) => ({ ...current, [currentRow.rowNumber]: failureMessage }));
+      setError(failureMessage);
     } finally {
       setCommitting(false);
+    }
+  }
+
+  function getRowStatus(row: ImportedRenewalRow): RenewalRowStatus {
+    if (rowCommitMessages[row.rowNumber]) return 'committed';
+    if (rowCommitErrors[row.rowNumber]) return 'failed';
+    if (row.validationIssue) return 'issue';
+    return 'pending';
+  }
+
+  async function handleExportStatusExcel() {
+    if (rows.length === 0 || columns.length === 0) return;
+    setExporting(true);
+    setError(null);
+    try {
+      const payload = await exportRenewalStatusExcel({
+        filename: filename || selectedFile?.name || null,
+        columns,
+        rows: rows.map((row) => row.original),
+        row_statuses: rows.map((row) => getRowStatus(row)),
+      });
+      downloadExcel(payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to export status Excel');
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -375,10 +436,20 @@ export default function RenewalImport() {
           <Button startIcon={<CompareArrowsIcon />} variant="contained" onClick={handleImport} disabled={!selectedFile || loading}>
             Import For Renewal
           </Button>
+          {rows.length > 0 && (
+            <Button
+              startIcon={<DownloadIcon />}
+              variant="outlined"
+              onClick={handleExportStatusExcel}
+              disabled={loading || exporting}
+            >
+              Download Status Excel
+            </Button>
+          )}
         </Stack>
       </Paper>
 
-      {(loading || existingLoading || committing) && <LinearProgress />}
+      {(loading || existingLoading || committing || exporting) && <LinearProgress />}
       {message && <Alert severity="success">{message}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
 
@@ -406,13 +477,12 @@ export default function RenewalImport() {
                   }}
                   renderItem={(item) => {
                     const row = item.page ? rows[item.page - 1] : undefined;
-                    const isCommitted = Boolean(row && rowCommitMessages[row.rowNumber]);
-                    const hasIssue = Boolean(row && row.validationIssue && !isCommitted);
+                    const rowStatus = row ? getRowStatus(row) : 'pending';
                     return (
                       <PaginationItem
                         {...item}
                         sx={
-                          isCommitted
+                          rowStatus === 'committed'
                             ? {
                                 bgcolor: 'success.light',
                                 color: 'success.contrastText',
@@ -422,17 +492,27 @@ export default function RenewalImport() {
                                   color: 'success.contrastText',
                                 },
                               }
-                            : hasIssue
+                            : rowStatus === 'failed'
                               ? {
-                                  bgcolor: 'warning.light',
-                                  color: 'warning.contrastText',
-                                  '&:hover': { bgcolor: 'warning.main' },
+                                  bgcolor: 'error.light',
+                                  color: 'error.contrastText',
+                                  '&:hover': { bgcolor: 'error.main' },
                                   '&.Mui-selected': {
-                                    bgcolor: 'warning.main',
-                                    color: 'warning.contrastText',
+                                    bgcolor: 'error.main',
+                                    color: 'error.contrastText',
                                   },
                                 }
-                              : undefined
+                              : rowStatus === 'issue'
+                                ? {
+                                    bgcolor: 'warning.light',
+                                    color: 'warning.contrastText',
+                                    '&:hover': { bgcolor: 'warning.main' },
+                                    '&.Mui-selected': {
+                                      bgcolor: 'warning.main',
+                                      color: 'warning.contrastText',
+                                    },
+                                  }
+                                : undefined
                         }
                       />
                     );

@@ -1,10 +1,14 @@
+import base64
+from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from openpyxl.styles import PatternFill
 import pandas as pd
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import text
+from pydantic import BaseModel
+from sqlalchemy import DateTime, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -17,6 +21,29 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 ALLOWED_EXTENSIONS = {".xlsx", ".xls"}
 SUBSCRIPTION_COLUMN_LIST = [column.name for column in Subscription.__table__.columns]
 SUBSCRIPTION_COLUMNS = set(SUBSCRIPTION_COLUMN_LIST)
+SUBSCRIPTION_DATETIME_COLUMNS = {
+    column.name for column in Subscription.__table__.columns if isinstance(column.type, DateTime)
+}
+
+STATUS_ROW_FILLS = {
+    "committed": PatternFill(start_color="E2F0D9", end_color="E2F0D9", fill_type="solid"),
+    "issue": PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid"),
+    "failed": PatternFill(start_color="FFE4E1", end_color="FFE4E1", fill_type="solid"),
+}
+
+STATUS_LABELS = {
+    "committed": "Committed",
+    "issue": "Validation Issue",
+    "failed": "Failed",
+    "pending": "Pending",
+}
+
+
+class RenewalStatusExportRequest(BaseModel):
+    filename: str | None = None
+    columns: list[str]
+    rows: list[dict[str, Any]]
+    row_statuses: list[str] = []
 
 
 def clean_cell_value(value: Any) -> Any:
@@ -55,6 +82,30 @@ def normalize_commit_value(value: Any) -> Any:
     return value
 
 
+def normalize_commit_date(value: Any) -> datetime | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    if isinstance(value, str):
+        text_val = value.strip()
+        if not text_val:
+            return None
+        try:
+            return datetime.fromisoformat(text_val.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d", "%d-%m-%Y %H:%M:%S", "%d/%m/%Y %H:%M:%S"):
+            try:
+                return datetime.strptime(text_val, fmt)
+            except ValueError:
+                continue
+        raise ValueError(f"Invalid date value '{value}'")
+    raise ValueError(f"Invalid date value '{value}'")
+
+
 def clean_commit_data(data: Any) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("Row values must be an object")
@@ -63,7 +114,10 @@ def clean_commit_data(data: Any) -> dict[str, Any]:
     for key, value in data.items():
         field = str(key)
         if field in SUBSCRIPTION_COLUMNS:
-            cleaned[field] = normalize_commit_value(value)
+            normalized = normalize_commit_value(value)
+            if field in SUBSCRIPTION_DATETIME_COLUMNS:
+                normalized = normalize_commit_date(normalized)
+            cleaned[field] = normalized
     return cleaned
 
 
@@ -183,4 +237,44 @@ def commit_import(payload: dict[str, Any], db: Session = Depends(get_db)) -> dic
             "failed_count": failed_count,
         },
         "results": results,
+    }
+
+
+@router.post("/export-status-excel")
+def export_renewal_status_excel(payload: RenewalStatusExportRequest) -> dict[str, str]:
+    if not payload.columns:
+        raise HTTPException(status_code=400, detail="At least one column is required to export Excel")
+
+    export_columns = [*payload.columns]
+    if "Renewal_Status" not in export_columns:
+        export_columns.append("Renewal_Status")
+
+    normalized_statuses = [
+        (payload.row_statuses[index].strip().lower() if index < len(payload.row_statuses) and payload.row_statuses[index] else "pending")
+        for index in range(len(payload.rows))
+    ]
+    export_rows = [
+        {**row, "Renewal_Status": STATUS_LABELS.get(normalized_statuses[index], "Pending")}
+        for index, row in enumerate(payload.rows)
+    ]
+
+    stem = Path(payload.filename or "renewal-import").stem or "renewal-import"
+    output_filename = f"{stem}_renewal_status.xlsx"
+
+    buffer = BytesIO()
+    dataframe = pd.DataFrame(export_rows, columns=export_columns)
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        dataframe.to_excel(writer, index=False, sheet_name="Sheet1")
+        worksheet = writer.sheets["Sheet1"]
+        for row_idx, status in enumerate(normalized_statuses, start=2):
+            fill = STATUS_ROW_FILLS.get(status)
+            if not fill:
+                continue
+            for col_idx in range(1, len(export_columns) + 1):
+                worksheet.cell(row=row_idx, column=col_idx).fill = fill
+
+    return {
+        "filename": output_filename,
+        "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
     }

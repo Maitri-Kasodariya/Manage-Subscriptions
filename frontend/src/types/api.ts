@@ -27,6 +27,7 @@ export type ExcelDownloadPayload = {
 
 export type SubscriptionClassification = 'new' | 'renewal';
 export type RowClassification = SubscriptionClassification | 'unclassified';
+export type RenewalRowStatus = 'committed' | 'issue' | 'failed' | 'pending';
 
 export type UnclassifiedExcelRow = {
   key: string;

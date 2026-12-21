@@ -12,6 +12,7 @@ import type {
   ImportCommitRow,
   HealthResponse,
   PaginatedResponse,
+  RenewalRowStatus,
   Subscription,
   RowClassification,
   SubscriptionClassification,
@@ -215,6 +216,16 @@ export async function exportValidatedExcel(payload: {
   row_issues?: string[];
 }) {
   const response = await api.post<ExcelDownloadPayload>('/excel-validation/export', payload);
+  return response.data;
+}
+
+export async function exportRenewalStatusExcel(payload: {
+  filename: string | null;
+  columns: string[];
+  rows: ExcelPreviewRow[];
+  row_statuses: RenewalRowStatus[];
+}) {
+  const response = await api.post<ExcelDownloadPayload>('/imports/export-status-excel', payload);
   return response.data;
 }
 

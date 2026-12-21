@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api.excel_management import excel_file_payload, normalize_language_value
+from app.api.excel_management import excel_file_payload, format_excel_date_dd_mm_yyyy, normalize_language_value
 from app.api.imports import clean_cell_value, read_excel_file
 from app.database import get_db
 
@@ -256,8 +256,11 @@ def row_to_payload(row: dict[str, Any]) -> dict[str, Any]:
     for key, value in row.items():
         field = str(key)
         cleaned = clean_cell_value(value)
-        if field.strip().casefold() == "language":
+        normalized_field = field.strip().casefold()
+        if normalized_field == "language":
             cleaned = normalize_language_value(cleaned)
+        elif normalized_field in {"sub_startdate", "sub_expdate"}:
+            cleaned = format_excel_date_dd_mm_yyyy(cleaned)
         payload[field] = cleaned
     return payload
 
