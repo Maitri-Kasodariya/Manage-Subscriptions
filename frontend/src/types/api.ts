@@ -12,10 +12,13 @@ export type PaginatedResponse<T> = {
 
 export type ExcelPreviewRow = Record<string, string | number | boolean | null>;
 
+export type ExcelRowColor = 'yellow' | 'green' | null;
+
 export type ExcelImportRowsResponse = {
   filename: string;
   columns: string[];
   rows: ExcelPreviewRow[];
+  row_colors?: ExcelRowColor[];
   total_rows: number;
 };
 

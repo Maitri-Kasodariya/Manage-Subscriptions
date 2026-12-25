@@ -1,3 +1,5 @@
+import CheckIcon from '@mui/icons-material/Check';
+import CloseIcon from '@mui/icons-material/Close';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import DownloadIcon from '@mui/icons-material/Download';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -7,6 +9,7 @@ import {
   Button,
   Checkbox,
   Chip,
+  IconButton,
   LinearProgress,
   Pagination,
   PaginationItem,
@@ -18,12 +21,14 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
 import { commitImportRows, exportRenewalStatusExcel, getSubscription, uploadImportRows } from '../services/api';
-import type { ExcelDownloadPayload, ExcelPreviewRow, RenewalRowStatus, Subscription } from '../types/api';
+import type { ExcelDownloadPayload, ExcelPreviewRow, ExcelRowColor, RenewalRowStatus, Subscription } from '../types/api';
+import { clearSessionBackup, loadSessionBackup, saveSessionBackup } from '../utils/sessionBackup';
 
 type RowData = Record<string, string | number | boolean | null>;
 
@@ -32,7 +37,36 @@ type ImportedRenewalRow = {
   original: ExcelPreviewRow;
   incoming: RowData;
   validationIssue: string | null;
+  rowColor: ExcelRowColor;
 };
+
+const RENEWAL_BACKUP_KEY = 'renewal-import';
+
+type RenewalImportBackup = {
+  savedAt: string;
+  filename: string;
+  columns: string[];
+  fieldToColumn?: Record<string, string>;
+  rows: ImportedRenewalRow[];
+  page: number;
+  selectedFields: Record<number, string[]>;
+  defaultSelectedFields: string[];
+  rowCommitMessages: Record<number, string>;
+  rowCommitErrors: Record<number, string>;
+};
+
+function resolveRenewalRowStatus(
+  row: ImportedRenewalRow,
+  commitMessages: Record<number, string>,
+  commitErrors: Record<number, string>,
+): RenewalRowStatus {
+  if (commitMessages[row.rowNumber]) return 'committed';
+  if (commitErrors[row.rowNumber]) return 'failed';
+  if (row.validationIssue) return 'issue';
+  if (row.rowColor === 'green') return 'committed';
+  if (row.rowColor === 'yellow') return 'issue';
+  return 'pending';
+}
 
 const subscriptionFields = [
   'Subscription_No',
@@ -168,9 +202,12 @@ function downloadExcel(payload: ExcelDownloadPayload) {
 export default function RenewalImport() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [columns, setColumns] = useState<string[]>([]);
+  const [fieldToColumn, setFieldToColumn] = useState<Record<string, string>>({});
   const [rows, setRows] = useState<ImportedRenewalRow[]>([]);
   const [filename, setFilename] = useState('');
   const [page, setPage] = useState(1);
+  const [reviseYellowOnly, setReviseYellowOnly] = useState(false);
+  const [reviseQueueRowNumbers, setReviseQueueRowNumbers] = useState<number[]>([]);
   const [selectedFields, setSelectedFields] = useState<Record<number, string[]>>({});
   const [defaultSelectedFields, setDefaultSelectedFields] = useState<string[]>([]);
   const [existingRecords, setExistingRecords] = useState<Record<string, Subscription | null>>({});
@@ -182,9 +219,31 @@ export default function RenewalImport() {
   const [error, setError] = useState<string | null>(null);
   const [rowCommitMessages, setRowCommitMessages] = useState<Record<number, string>>({});
   const [rowCommitErrors, setRowCommitErrors] = useState<Record<number, string>>({});
+  const [sessionBackup, setSessionBackup] = useState<RenewalImportBackup | null>(null);
+  const [yellowReasonInput, setYellowReasonInput] = useState('');
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [editingValue, setEditingValue] = useState('');
 
-  const currentRow = rows[page - 1];
-  const currentRowHasIssue = Boolean(currentRow?.validationIssue && !rowCommitMessages[currentRow.rowNumber]);
+  const yellowRowsCount = useMemo(
+    () =>
+      rows.filter(
+        (row) => resolveRenewalRowStatus(row, rowCommitMessages, rowCommitErrors) === 'issue',
+      ).length,
+    [rows, rowCommitMessages, rowCommitErrors],
+  );
+
+  const visibleRows = useMemo(() => {
+    if (!reviseYellowOnly) return rows;
+    const queueSet = new Set(reviseQueueRowNumbers);
+    return rows.filter(
+      (row) =>
+        queueSet.has(row.rowNumber) ||
+        resolveRenewalRowStatus(row, rowCommitMessages, rowCommitErrors) === 'issue',
+    );
+  }, [reviseYellowOnly, reviseQueueRowNumbers, rows, rowCommitMessages, rowCommitErrors]);
+
+  const activePage = Math.min(Math.max(1, page), Math.max(1, visibleRows.length));
+  const currentRow = visibleRows[activePage - 1];
   const subscriptionNo = rowSubscriptionNo(currentRow);
   const existingRecord = subscriptionNo ? existingRecords[subscriptionNo] : null;
   const currentSelectedFields = currentRow ? selectedFields[currentRow.rowNumber] ?? [] : [];
@@ -192,6 +251,37 @@ export default function RenewalImport() {
     if (!currentRow) return [];
     return Object.keys(currentRow.incoming).filter((field) => field !== 'Subscription_No');
   }, [currentRow]);
+
+  useEffect(() => {
+    void loadSessionBackup<RenewalImportBackup>(RENEWAL_BACKUP_KEY).then((saved) => {
+      if (saved && saved.rows.length > 0) {
+        setSessionBackup(saved);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (rows.length === 0 || columns.length === 0) return;
+    const snapshot: RenewalImportBackup = {
+      savedAt: new Date().toISOString(),
+      filename,
+      columns,
+      fieldToColumn,
+      rows,
+      page,
+      selectedFields,
+      defaultSelectedFields,
+      rowCommitMessages,
+      rowCommitErrors,
+    };
+    setSessionBackup(snapshot);
+    void saveSessionBackup(RENEWAL_BACKUP_KEY, snapshot);
+  }, [columns, defaultSelectedFields, fieldToColumn, filename, page, rowCommitErrors, rowCommitMessages, rows, selectedFields]);
+
+  useEffect(() => {
+    setYellowReasonInput(currentRow?.validationIssue ?? '');
+    setEditingField(null);
+  }, [currentRow?.rowNumber, currentRow?.validationIssue]);
 
   useEffect(() => {
     if (!subscriptionNo || Object.prototype.hasOwnProperty.call(existingRecords, subscriptionNo)) return;
@@ -210,9 +300,13 @@ export default function RenewalImport() {
   function handleFileChange(fileList: FileList | null) {
     setSelectedFile(fileList?.[0] ?? null);
     setColumns([]);
+    setFieldToColumn({});
     setRows([]);
     setFilename('');
     setPage(1);
+    setReviseYellowOnly(false);
+    setReviseQueueRowNumbers([]);
+    setEditingField(null);
     setSelectedFields({});
     setExistingRecords({});
     setRowCommitMessages({});
@@ -248,13 +342,18 @@ export default function RenewalImport() {
           original: row,
           incoming: buildIncomingRow(row, mapping),
           validationIssue: rawIssue || null,
+          rowColor: response.row_colors?.[index] ?? null,
         };
       });
 
       setFilename(response.filename);
       setColumns(response.columns);
+      setFieldToColumn(mapping);
       setRows(importedRows);
       setPage(1);
+      setReviseYellowOnly(false);
+      setReviseQueueRowNumbers([]);
+      setEditingField(null);
       setSelectedFields(
         Object.fromEntries(
           importedRows.map((row) => [
@@ -375,12 +474,12 @@ export default function RenewalImport() {
         [currentRow.rowNumber]: `Row ${displayRowNumber} renewal committed successfully.`,
       }));
       setMessage(
-        page < rows.length
+        activePage < visibleRows.length
           ? `Row ${displayRowNumber} committed successfully. Moved to next row.`
           : `Row ${displayRowNumber} committed successfully.`,
       );
-      if (page < rows.length) {
-        setPage((currentPage) => currentPage + 1);
+      if (activePage < visibleRows.length) {
+        setPage(activePage + 1);
       }
     } catch (err) {
       const failureMessage = err instanceof Error ? err.message : 'Unable to commit renewal row';
@@ -392,23 +491,187 @@ export default function RenewalImport() {
   }
 
   function getRowStatus(row: ImportedRenewalRow): RenewalRowStatus {
-    if (rowCommitMessages[row.rowNumber]) return 'committed';
-    if (rowCommitErrors[row.rowNumber]) return 'failed';
-    if (row.validationIssue) return 'issue';
-    return 'pending';
+    return resolveRenewalRowStatus(row, rowCommitMessages, rowCommitErrors);
   }
+
+  function handleRestoreBackup() {
+    if (!sessionBackup) return;
+    setFilename(sessionBackup.filename);
+    setColumns(sessionBackup.columns);
+    setFieldToColumn(sessionBackup.fieldToColumn ?? autoMapColumns(sessionBackup.columns));
+    setRows(sessionBackup.rows);
+    setPage(Math.min(Math.max(1, sessionBackup.page), sessionBackup.rows.length));
+    setReviseYellowOnly(false);
+    setReviseQueueRowNumbers([]);
+    setEditingField(null);
+    setSelectedFields(sessionBackup.selectedFields);
+    setDefaultSelectedFields(sessionBackup.defaultSelectedFields);
+    setRowCommitMessages(sessionBackup.rowCommitMessages);
+    setRowCommitErrors(sessionBackup.rowCommitErrors);
+    setError(null);
+    setMessage(`Restored previous session for ${sessionBackup.filename}.`);
+  }
+
+  function handleToggleReviseYellowOnly() {
+    if (reviseYellowOnly) {
+      const fullIndex = currentRow ? rows.findIndex((row) => row.rowNumber === currentRow.rowNumber) : 0;
+      setReviseYellowOnly(false);
+      setReviseQueueRowNumbers([]);
+      setPage(fullIndex >= 0 ? fullIndex + 1 : 1);
+      return;
+    }
+
+    const yellowNumbers = rows
+      .filter((row) => getRowStatus(row) === 'issue')
+      .map((row) => row.rowNumber);
+    if (yellowNumbers.length === 0) return;
+
+    setReviseQueueRowNumbers(yellowNumbers);
+    setReviseYellowOnly(true);
+    setPage(1);
+  }
+
+  function startEditingField(field: string) {
+    if (!currentRow) return;
+    setEditingField(field);
+    setEditingValue(displayValue(currentRow.incoming[field]));
+  }
+
+  function saveEditingField() {
+    if (!currentRow || !editingField) return;
+    const targetRowNumber = currentRow.rowNumber;
+    const targetField = editingField;
+    const nextValue = editingValue.trim() === '' ? null : editingValue;
+    const mappedColumn = fieldToColumn[targetField];
+
+    setRows((current) =>
+      current.map((row) => {
+        if (row.rowNumber !== targetRowNumber) return row;
+        return {
+          ...row,
+          incoming: { ...row.incoming, [targetField]: nextValue },
+          original: mappedColumn ? { ...row.original, [mappedColumn]: nextValue } : row.original,
+        };
+      }),
+    );
+    setEditingField(null);
+  }
+
+  function cancelEditingField() {
+    setEditingField(null);
+  }
+
+  function buildExportPayloadParams(
+    targetFilename: string | null,
+    targetColumns: string[],
+    targetRows: ImportedRenewalRow[],
+    commitMessages: Record<number, string>,
+    commitErrors: Record<number, string>,
+  ) {
+    const existingIssueColumn = targetColumns.find((column) => normalizeName(column) === 'validationissue');
+    const hasAnyIssue = targetRows.some((row) => Boolean(row.validationIssue));
+    const issueColumn = existingIssueColumn ?? (hasAnyIssue ? 'Validation_Issue' : null);
+    const exportColumns = issueColumn && !existingIssueColumn ? [...targetColumns, issueColumn] : targetColumns;
+
+    return {
+      filename: targetFilename,
+      columns: exportColumns,
+      rows: targetRows.map((row) =>
+        issueColumn ? { ...row.original, [issueColumn]: row.validationIssue ?? '' } : row.original,
+      ),
+      row_statuses: targetRows.map((row) => resolveRenewalRowStatus(row, commitMessages, commitErrors)),
+    };
+  }
+
+  async function handleDownloadBackupExcel() {
+    if (!sessionBackup) return;
+    setExporting(true);
+    setError(null);
+    try {
+      const payload = await exportRenewalStatusExcel(
+        buildExportPayloadParams(
+          sessionBackup.filename || null,
+          sessionBackup.columns,
+          sessionBackup.rows,
+          sessionBackup.rowCommitMessages,
+          sessionBackup.rowCommitErrors,
+        ),
+      );
+      downloadExcel(payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to export backup Excel');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function applyCurrentRowYellow(isYellow: boolean, reasonText: string) {
+    if (!currentRow) return;
+    const targetRowNumber = currentRow.rowNumber;
+    const cleanedReason = isYellow ? reasonText.trim() || null : null;
+    const existingIssueColumn = columns.find((column) => normalizeName(column) === 'validationissue');
+
+    setRows((current) =>
+      current.map((row) => {
+        if (row.rowNumber !== targetRowNumber) return row;
+        const nextOriginal = existingIssueColumn
+          ? { ...row.original, [existingIssueColumn]: cleanedReason ?? '' }
+          : row.original;
+        return {
+          ...row,
+          rowColor: isYellow ? 'yellow' : null,
+          validationIssue: cleanedReason,
+          original: nextOriginal,
+        };
+      }),
+    );
+
+    if (isYellow) {
+      setRowCommitMessages((current) => {
+        if (!(targetRowNumber in current)) return current;
+        const next = { ...current };
+        delete next[targetRowNumber];
+        return next;
+      });
+      setRowCommitErrors((current) => {
+        if (!(targetRowNumber in current)) return current;
+        const next = { ...current };
+        delete next[targetRowNumber];
+        return next;
+      });
+      if (!isCurrentRowYellow && activePage < visibleRows.length) {
+        setPage(activePage + 1);
+      }
+    }
+  }
+
+  function handleDismissBackup() {
+    setSessionBackup(null);
+    void clearSessionBackup(RENEWAL_BACKUP_KEY);
+  }
+
+  const currentRowStatus = currentRow ? getRowStatus(currentRow) : 'pending';
+  const isCurrentRowYellow = currentRowStatus === 'issue';
+  const isCurrentRowGreen = currentRowStatus === 'committed';
+  const isReasonDirty = yellowReasonInput.trim() !== (currentRow?.validationIssue ?? '');
+  const comparisonPaperBg = isCurrentRowYellow ? '#fffbe6' : isCurrentRowGreen ? '#f0f9eb' : undefined;
+  const comparisonPaperBorder = isCurrentRowYellow ? 'warning.light' : isCurrentRowGreen ? 'success.light' : undefined;
+  const comparisonHeaderBg = isCurrentRowYellow ? '#fff6cc' : isCurrentRowGreen ? '#e2f0d9' : undefined;
 
   async function handleExportStatusExcel() {
     if (rows.length === 0 || columns.length === 0) return;
     setExporting(true);
     setError(null);
     try {
-      const payload = await exportRenewalStatusExcel({
-        filename: filename || selectedFile?.name || null,
-        columns,
-        rows: rows.map((row) => row.original),
-        row_statuses: rows.map((row) => getRowStatus(row)),
-      });
+      const payload = await exportRenewalStatusExcel(
+        buildExportPayloadParams(
+          filename || selectedFile?.name || null,
+          columns,
+          rows,
+          rowCommitMessages,
+          rowCommitErrors,
+        ),
+      );
       downloadExcel(payload);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to export status Excel');
@@ -437,37 +700,77 @@ export default function RenewalImport() {
             Import For Renewal
           </Button>
           {rows.length > 0 && (
-            <Button
-              startIcon={<DownloadIcon />}
-              variant="outlined"
-              onClick={handleExportStatusExcel}
-              disabled={loading || exporting}
-            >
-              Download Status Excel
-            </Button>
+            <>
+              <Button
+                variant={reviseYellowOnly ? 'contained' : 'outlined'}
+                color="warning"
+                onClick={handleToggleReviseYellowOnly}
+                disabled={loading || committing || (!reviseYellowOnly && yellowRowsCount === 0)}
+              >
+                {reviseYellowOnly ? `Exit Revise Yellow (${visibleRows.length})` : `Revise Yellow Rows (${yellowRowsCount})`}
+              </Button>
+              <Button
+                startIcon={<DownloadIcon />}
+                variant="outlined"
+                onClick={handleExportStatusExcel}
+                disabled={loading || exporting}
+              >
+                Download Status Excel
+              </Button>
+            </>
           )}
         </Stack>
       </Paper>
 
       {(loading || existingLoading || committing || exporting) && <LinearProgress />}
+      {rows.length === 0 && sessionBackup && (
+        <Alert
+          severity="info"
+          action={
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Button color="inherit" size="small" variant="outlined" onClick={handleRestoreBackup} disabled={exporting}>
+                Restore Session
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                variant="contained"
+                startIcon={<DownloadIcon />}
+                onClick={handleDownloadBackupExcel}
+                disabled={exporting}
+              >
+                Download Last Changes Excel
+              </Button>
+              <Button color="inherit" size="small" onClick={handleDismissBackup} disabled={exporting}>
+                Dismiss
+              </Button>
+            </Stack>
+          }
+        >
+          Saved session found for <strong>{sessionBackup.filename || 'renewal-import'}</strong> (
+          {new Date(sessionBackup.savedAt).toLocaleString()}).
+        </Alert>
+      )}
       {message && <Alert severity="success">{message}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
 
-      {rows.length > 0 && currentRow && (
+      {visibleRows.length > 0 && currentRow && (
         <>
           <Paper variant="outlined" sx={{ p: 1.5, borderRadius: 1 }}>
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }}>
               <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
-                {filename}: row {page} of {rows.length}
+                {filename}: {reviseYellowOnly ? `yellow row ${activePage} of ${visibleRows.length}` : `row ${activePage} of ${visibleRows.length}`}
               </Typography>
               <Chip label={`Excel row ${currentRow.rowNumber}`} variant="outlined" />
               <Chip label={subscriptionNo ? `Subscription ${subscriptionNo}` : 'Missing Subscription_No'} color={subscriptionNo ? 'primary' : 'error'} variant="outlined" />
+              {isCurrentRowYellow && <Chip label="Yellow" color="warning" size="small" variant="outlined" />}
+              {isCurrentRowGreen && <Chip label="Green" color="success" size="small" variant="outlined" />}
               <Box sx={{ flexGrow: 1, minWidth: 0, maxWidth: '100%', overflowX: 'auto', pb: 0.5 }}>
                 <Pagination
-                  count={rows.length}
-                  page={page}
-                  siblingCount={rows.length}
-                  boundaryCount={rows.length}
+                  count={visibleRows.length}
+                  page={activePage}
+                  siblingCount={visibleRows.length}
+                  boundaryCount={visibleRows.length}
                   onChange={(_, value) => setPage(value)}
                   sx={{
                     width: 'max-content',
@@ -476,7 +779,7 @@ export default function RenewalImport() {
                     },
                   }}
                   renderItem={(item) => {
-                    const row = item.page ? rows[item.page - 1] : undefined;
+                    const row = item.page ? visibleRows[item.page - 1] : undefined;
                     const rowStatus = row ? getRowStatus(row) : 'pending';
                     return (
                       <PaginationItem
@@ -588,73 +891,165 @@ export default function RenewalImport() {
             sx={{
               borderRadius: 1,
               overflow: 'hidden',
-              bgcolor: currentRowHasIssue ? '#fffbe6' : undefined,
-              borderColor: currentRowHasIssue ? 'warning.light' : undefined,
+              bgcolor: comparisonPaperBg,
+              borderColor: comparisonPaperBorder,
             }}
           >
             <Box sx={{ px: 2, py: 1.5 }}>
               <Typography variant="h6">Field Comparison</Typography>
               <Typography variant="body2" color="text.secondary">
-                Select the checkbox for each incoming value you want to apply to the existing subscription.
+                Click a row to toggle its checkbox, or double-click an Incoming Excel Value to edit it.
               </Typography>
             </Box>
             <TableContainer sx={{ maxHeight: 620, overflowX: 'hidden' }}>
               <Table size="small" stickyHeader sx={{ tableLayout: 'fixed', width: '100%' }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ width: 52, bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>Use</TableCell>
-                    <TableCell sx={{ width: '20%', bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>Field</TableCell>
-                    <TableCell sx={{ bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>
+                    <TableCell sx={{ width: 52, bgcolor: comparisonHeaderBg }}>Use</TableCell>
+                    <TableCell sx={{ width: '20%', bgcolor: comparisonHeaderBg }}>Field</TableCell>
+                    <TableCell sx={{ bgcolor: comparisonHeaderBg }}>
                       Existing Database Value
                     </TableCell>
-                    <TableCell sx={{ bgcolor: currentRowHasIssue ? '#fff6cc' : undefined }}>
+                    <TableCell sx={{ bgcolor: comparisonHeaderBg }}>
                       Incoming Excel Value
                     </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {compareFields.map((field) => (
-                    <TableRow key={field} hover>
-                      <TableCell padding="checkbox" sx={{ verticalAlign: 'top' }}>
-                        <Checkbox
-                          checked={currentSelectedFields.includes(field)}
-                          onChange={(event) => toggleField(field, event.target.checked)}
-                          disabled={!existingRecord}
-                        />
-                      </TableCell>
-                      <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                        {field}
-                      </TableCell>
-                      <TableCell
-                        sx={{
-                          verticalAlign: 'top',
-                          whiteSpace: 'normal',
-                          wordBreak: 'break-word',
-                          overflowWrap: 'anywhere',
+                  {compareFields.map((field) => {
+                    const isChecked = currentSelectedFields.includes(field);
+                    const isEditing = editingField === field;
+                    return (
+                      <TableRow
+                        key={field}
+                        hover
+                        selected={isChecked}
+                        onClick={() => {
+                          if (!existingRecord || isEditing) return;
+                          toggleField(field, !isChecked);
                         }}
+                        sx={{ cursor: existingRecord && !isEditing ? 'pointer' : 'default' }}
                       >
-                        {displayValue(existingRecord?.[field])}
-                      </TableCell>
-                      <TableCell
-                        sx={{
-                          verticalAlign: 'top',
-                          whiteSpace: 'normal',
-                          wordBreak: 'break-word',
-                          overflowWrap: 'anywhere',
-                        }}
-                      >
-                        {displayValue(currentRow.incoming[field])}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                        <TableCell padding="checkbox" sx={{ verticalAlign: 'top' }}>
+                          <Checkbox
+                            checked={isChecked}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => toggleField(field, event.target.checked)}
+                            disabled={!existingRecord}
+                          />
+                        </TableCell>
+                        <TableCell sx={{ verticalAlign: 'top', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                          {field}
+                        </TableCell>
+                        <TableCell
+                          sx={{
+                            verticalAlign: 'top',
+                            whiteSpace: 'normal',
+                            wordBreak: 'break-word',
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {displayValue(existingRecord?.[field])}
+                        </TableCell>
+                        <TableCell
+                          onDoubleClick={(event) => {
+                            event.stopPropagation();
+                            startEditingField(field);
+                          }}
+                          title="Double-click to edit"
+                          sx={{
+                            verticalAlign: 'top',
+                            whiteSpace: 'normal',
+                            wordBreak: 'break-word',
+                            overflowWrap: 'anywhere',
+                            cursor: 'text',
+                          }}
+                        >
+                          {isEditing ? (
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              alignItems="center"
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              <TextField
+                                size="small"
+                                fullWidth
+                                autoFocus
+                                value={editingValue}
+                                onChange={(event) => setEditingValue(event.target.value)}
+                                onKeyDown={(event) => {
+                                  if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    saveEditingField();
+                                  } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    cancelEditingField();
+                                  }
+                                }}
+                              />
+                              <IconButton size="small" color="success" aria-label="Save value" onClick={saveEditingField}>
+                                <CheckIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton size="small" color="error" aria-label="Cancel edit" onClick={cancelEditingField}>
+                                <CloseIcon fontSize="small" />
+                              </IconButton>
+                            </Stack>
+                          ) : (
+                            displayValue(currentRow.incoming[field])
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </TableContainer>
             <Box sx={{ p: 2 }}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ md: 'center' }}>
                 <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
                   {currentSelectedFields.length} fields selected for update
                 </Typography>
+                <TextField
+                  size="small"
+                  label="Yellow Reason"
+                  placeholder="Optional reason..."
+                  value={yellowReasonInput}
+                  onChange={(event) => setYellowReasonInput(event.target.value)}
+                  disabled={committing}
+                  sx={{ minWidth: { md: 240 } }}
+                />
+                {isCurrentRowYellow ? (
+                  <>
+                    {isReasonDirty && (
+                      <Button
+                        variant="contained"
+                        color="warning"
+                        onClick={() => applyCurrentRowYellow(true, yellowReasonInput)}
+                        disabled={committing}
+                      >
+                        Save Reason
+                      </Button>
+                    )}
+                    <Button
+                      variant="outlined"
+                      color="warning"
+                      onClick={() => applyCurrentRowYellow(false, '')}
+                      disabled={committing}
+                    >
+                      Unmark Yellow
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="contained"
+                    color="warning"
+                    onClick={() => applyCurrentRowYellow(true, yellowReasonInput)}
+                    disabled={committing}
+                  >
+                    Mark Row Yellow
+                  </Button>
+                )}
                 <Button variant="contained" onClick={handleCommitCurrent} disabled={committing || !existingRecord}>
                   Commit This Renewal
                 </Button>

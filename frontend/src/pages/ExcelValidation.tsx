@@ -27,7 +27,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '../components/PageHeader';
 import { exportValidatedExcel, getApiErrorMessage, validateExcelFile } from '../services/api';
 import type {
@@ -36,6 +36,17 @@ import type {
   ExcelValidationRule,
   ExcelValidationType,
 } from '../types/api';
+import { clearSessionBackup, loadSessionBackup, saveSessionBackup } from '../utils/sessionBackup';
+
+const VALIDATION_BACKUP_KEY = 'excel-validation';
+
+type ExcelValidationBackup = {
+  savedAt: string;
+  validationType: ExcelValidationType;
+  result: ExcelValidationResponse;
+  disabledRuleIds: string[];
+  resolvedRows: number[];
+};
 
 function downloadExcel(payload: ExcelDownloadPayload) {
   const binary = window.atob(payload.base64);
@@ -256,6 +267,28 @@ export default function ExcelValidation() {
   const [downloading, setDownloading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sessionBackup, setSessionBackup] = useState<ExcelValidationBackup | null>(null);
+
+  useEffect(() => {
+    void loadSessionBackup<ExcelValidationBackup>(VALIDATION_BACKUP_KEY).then((saved) => {
+      if (saved && saved.result.rows.length > 0) {
+        setSessionBackup(saved);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!result) return;
+    const snapshot: ExcelValidationBackup = {
+      savedAt: new Date().toISOString(),
+      validationType,
+      result,
+      disabledRuleIds: [...disabledRuleIds],
+      resolvedRows: [...resolvedRows],
+    };
+    setSessionBackup(snapshot);
+    void saveSessionBackup(VALIDATION_BACKUP_KEY, snapshot);
+  }, [disabledRuleIds, resolvedRows, result, validationType]);
 
   const errorRows = useMemo(() => result?.rows.filter((row) => row.has_error) ?? [], [result]);
   const resolvedErrorCount = useMemo(
@@ -370,6 +403,44 @@ export default function ExcelValidation() {
     }
   }
 
+  function handleRestoreBackup() {
+    if (!sessionBackup) return;
+    setValidationType(sessionBackup.validationType);
+    setResult(sessionBackup.result);
+    setDisabledRuleIds(new Set(sessionBackup.disabledRuleIds));
+    setResolvedRows(new Set(sessionBackup.resolvedRows));
+    setEditingCell(null);
+    setError(null);
+    setMessage(`Restored previous validation session for ${sessionBackup.result.filename}.`);
+  }
+
+  async function handleDownloadBackupExcel() {
+    if (!sessionBackup) return;
+    setDownloading(true);
+    setError(null);
+    try {
+      const resolvedSet = new Set(sessionBackup.resolvedRows);
+      const payload = await exportValidatedExcel({
+        filename: sessionBackup.result.filename,
+        columns: sessionBackup.result.columns,
+        rows: sessionBackup.result.rows.map((row) => row.values),
+        row_issues: sessionBackup.result.rows.map((row) =>
+          row.has_error && !resolvedSet.has(row.row_number) ? row.error_messages.join('; ') : '',
+        ),
+      });
+      downloadExcel(payload);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to download backup Excel file'));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  function handleDismissBackup() {
+    setSessionBackup(null);
+    void clearSessionBackup(VALIDATION_BACKUP_KEY);
+  }
+
   function toggleRule(ruleId: string, checked: boolean) {
     setDisabledRuleIds((current) => {
       const next = new Set(current);
@@ -475,6 +546,35 @@ export default function ExcelValidation() {
           </Box>
         </Stack>
       </Paper>
+
+      {!result && sessionBackup && (
+        <Alert
+          severity="info"
+          action={
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Button color="inherit" size="small" variant="outlined" onClick={handleRestoreBackup} disabled={downloading}>
+                Restore Session
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                variant="contained"
+                startIcon={<DownloadIcon />}
+                onClick={handleDownloadBackupExcel}
+                disabled={downloading}
+              >
+                Download Last Changes Excel
+              </Button>
+              <Button color="inherit" size="small" onClick={handleDismissBackup} disabled={downloading}>
+                Dismiss
+              </Button>
+            </Stack>
+          }
+        >
+          Saved session found for <strong>{sessionBackup.result.filename}</strong> (
+          {new Date(sessionBackup.savedAt).toLocaleString()}).
+        </Alert>
+      )}
 
       {result && (
         <Paper variant="outlined" sx={{ borderRadius: 1, overflow: 'hidden' }}>

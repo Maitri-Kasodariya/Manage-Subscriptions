@@ -4,7 +4,9 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from openpyxl import load_workbook
 from openpyxl.styles import PatternFill
+from openpyxl.styles.colors import COLOR_INDEX
 import pandas as pd
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -168,6 +170,94 @@ def update_subscription(db: Session, values: dict[str, Any]) -> None:
     )
 
 
+def classify_rgb_hex(rgb_hex: str) -> str | None:
+    cleaned = rgb_hex.strip().upper()
+    if cleaned == "00000000":
+        return None
+    if len(cleaned) == 8:
+        cleaned = cleaned[2:]
+    if len(cleaned) != 6:
+        return None
+    try:
+        r = int(cleaned[0:2], 16)
+        g = int(cleaned[2:4], 16)
+        b = int(cleaned[4:6], 16)
+    except ValueError:
+        return None
+
+    if r >= 180 and g >= 180 and abs(r - g) <= 65 and min(r, g) - b >= 25:
+        return "yellow"
+    if g >= 100 and (g - r) >= 10 and (g - b) >= 15:
+        return "green"
+    return None
+
+
+def classify_cell_fill(cell: Any) -> str | None:
+    fill = getattr(cell, "fill", None)
+    if not fill or not fill.fill_type or fill.fill_type == "none":
+        return None
+
+    color = fill.start_color or fill.fgColor
+    if not color:
+        return None
+
+    if color.type == "rgb" and color.rgb:
+        return classify_rgb_hex(str(color.rgb))
+    if color.type == "indexed" and color.indexed is not None:
+        if 0 <= color.indexed < len(COLOR_INDEX):
+            return classify_rgb_hex(COLOR_INDEX[color.indexed])
+        return None
+    if color.type == "theme" and color.theme is not None:
+        if color.theme == 7:
+            return "yellow"
+        if color.theme == 9:
+            return "green"
+    return None
+
+
+def extract_excel_row_colors(
+    filename: str | None,
+    content: bytes,
+    row_count: int,
+    col_count: int,
+) -> list[str | None]:
+    if row_count <= 0:
+        return []
+    if Path(filename or "").suffix.lower() != ".xlsx":
+        return [None] * row_count
+
+    workbook = load_workbook(BytesIO(content), data_only=True)
+    try:
+        worksheet = workbook.active
+        if worksheet is None:
+            return [None] * row_count
+
+        colors: list[str | None] = []
+        max_col = max(col_count, 1)
+        for row in worksheet.iter_rows(min_row=2, max_row=row_count + 1, min_col=1, max_col=max_col):
+            yellow_count = 0
+            green_count = 0
+            for cell in row:
+                cell_color = classify_cell_fill(cell)
+                if cell_color == "yellow":
+                    yellow_count += 1
+                elif cell_color == "green":
+                    green_count += 1
+
+            if yellow_count == 0 and green_count == 0:
+                colors.append(None)
+            elif yellow_count >= green_count:
+                colors.append("yellow")
+            else:
+                colors.append("green")
+
+        while len(colors) < row_count:
+            colors.append(None)
+        return colors[:row_count]
+    finally:
+        workbook.close()
+
+
 @router.post("/read")
 async def read_import(file: UploadFile = File(...)) -> dict[str, Any]:
     content = await file.read()
@@ -177,10 +267,13 @@ async def read_import(file: UploadFile = File(...)) -> dict[str, Any]:
     for row in df.to_dict(orient="records"):
         rows.append({str(key): clean_cell_value(value) for key, value in row.items()})
 
+    row_colors = extract_excel_row_colors(file.filename, content, len(rows), len(df.columns))
+
     return {
         "filename": file.filename,
         "columns": [str(column) for column in df.columns.tolist()],
         "rows": rows,
+        "row_colors": row_colors,
         "total_rows": int(len(df)),
     }
 
