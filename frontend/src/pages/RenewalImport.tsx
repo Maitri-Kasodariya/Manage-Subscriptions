@@ -463,15 +463,29 @@ export default function RenewalImport() {
       const updatedSubscription = await getSubscription(subscriptionNo);
       setExistingRecords((current) => ({ ...current, [subscriptionNo]: updatedSubscription }));
       const displayRowNumber = currentRow.rowNumber - 1;
+      const committedRowNumber = currentRow.rowNumber;
+      const existingIssueColumn = columns.find((column) => normalizeName(column) === 'validationissue');
+      setRows((current) =>
+        current.map((row) => {
+          if (row.rowNumber !== committedRowNumber) return row;
+          return {
+            ...row,
+            rowColor: 'green',
+            validationIssue: null,
+            original: existingIssueColumn ? { ...row.original, [existingIssueColumn]: '' } : row.original,
+          };
+        }),
+      );
+      setYellowReasonInput('');
       setRowCommitErrors((current) => {
-        if (!(currentRow.rowNumber in current)) return current;
+        if (!(committedRowNumber in current)) return current;
         const next = { ...current };
-        delete next[currentRow.rowNumber];
+        delete next[committedRowNumber];
         return next;
       });
       setRowCommitMessages((current) => ({
         ...current,
-        [currentRow.rowNumber]: `Row ${displayRowNumber} renewal committed successfully.`,
+        [committedRowNumber]: `Row ${displayRowNumber} renewal committed successfully.`,
       }));
       setMessage(
         activePage < visibleRows.length
