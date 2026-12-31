@@ -45,6 +45,9 @@ DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
 HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJARATI", "MARATHI"]
 OS_TRANSPORT_FILTER = "MRS. SEEMA"
+CENTER_LISTING_EXCLUDED_TRANSPORTS = [
+    {"condition": "AND", "operator": "not_equals", "value": f"POST,{OS_TRANSPORT_FILTER}"},
+]
 HAND_DELIVERY_ROWS_PER_PAGE = 14
 COURIER_SUMMARY_ROWS_PER_PAGE = 15
 POST_SUMMARY_ROWS_PER_PAGE = 15
@@ -1667,13 +1670,17 @@ def build_center_labels_pdf(
     delivered_from: str,
     subscription_end_date: date,
     label_text: str,
-    transport_filters: list[dict[str, str]] | None = None,
 ) -> bytes:
-    centers = load_centers(db, delivered_from, transport_filters)
+    centers = load_centers(db, delivered_from, CENTER_LISTING_EXCLUDED_TRANSPORTS)
     if not centers:
         raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom {delivered_from}")
 
-    subscriptions = load_subscriptions_for_centers(db, delivered_from, subscription_end_date, transport_filters)
+    subscriptions = load_subscriptions_for_centers(
+        db,
+        delivered_from,
+        subscription_end_date,
+        CENTER_LISTING_EXCLUDED_TRANSPORTS,
+    )
     if not subscriptions:
         raise HTTPException(status_code=404, detail="No valid subscription records found for these filters.")
 
@@ -1715,11 +1722,16 @@ def build_center_listing_pdf(
     subscription_end_date: date,
     generated_date: date,
 ) -> bytes:
-    centers = load_centers(db, delivered_from)
+    centers = load_centers(db, delivered_from, CENTER_LISTING_EXCLUDED_TRANSPORTS)
     if not centers:
         raise HTTPException(status_code=404, detail=f"No centers found for DeliveredFrom {delivered_from}")
 
-    subscriptions = load_subscriptions_for_centers(db, delivered_from, subscription_end_date)
+    subscriptions = load_subscriptions_for_centers(
+        db,
+        delivered_from,
+        subscription_end_date,
+        CENTER_LISTING_EXCLUDED_TRANSPORTS,
+    )
     grouped_subscriptions = group_subscriptions_by_center(centers, subscriptions)
 
     buffer = BytesIO()
@@ -2317,7 +2329,6 @@ def center_labels_report_pdf(
     delivered_from: str = Query(..., min_length=1),
     subscription_end_date: date = Query(...),
     label_text: str = Query(default="MJ26", min_length=1),
-    transport_filters: str | None = Query(default=None),
     disposition: str = Query(default="inline", pattern="^(inline|attachment)$"),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -2327,7 +2338,6 @@ def center_labels_report_pdf(
             delivered_from=delivered_from.strip(),
             subscription_end_date=subscription_end_date,
             label_text=label_text.strip(),
-            transport_filters=parse_transport_filters(transport_filters),
         )
     except HTTPException:
         raise

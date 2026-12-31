@@ -262,7 +262,6 @@ export function centerLabelsReportPdfUrl(params: {
   delivered_from: string;
   subscription_end_date: string;
   label_text: string;
-  transport_filters?: string;
   disposition?: 'inline' | 'attachment';
 }) {
   const query = new URLSearchParams();
@@ -270,7 +269,6 @@ export function centerLabelsReportPdfUrl(params: {
   query.set('subscription_end_date', params.subscription_end_date);
   query.set('label_text', params.label_text);
   query.set('disposition', params.disposition ?? 'inline');
-  if (params.transport_filters) query.set('transport_filters', params.transport_filters);
 
   return `${api.defaults.baseURL}/reports/center-labels/pdf?${query.toString()}`;
 }

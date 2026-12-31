@@ -114,7 +114,6 @@ export default function ReportGeneration() {
         delivered_from: deliveredFrom.trim(),
         subscription_end_date: subscriptionEndDate,
         label_text: labelText.trim(),
-        transport_filters: activeTransportFilters.length > 0 ? JSON.stringify(activeTransportFilters) : undefined,
         disposition,
       });
     }
@@ -383,7 +382,7 @@ export default function ReportGeneration() {
               fullWidth
             />
           </Grid>
-          {['center-labels', 'courier-summary'].includes(reportType) && (
+          {reportType === 'courier-summary' && (
             <Grid item xs={12}>
               <Stack spacing={1}>
                 <Typography variant="subtitle2">Transport Filters</Typography>
