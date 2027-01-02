@@ -39,8 +39,8 @@ LEFT_MARGIN = 28
 RIGHT_MARGIN = 28
 TOP_MARGIN = 24
 BOTTOM_MARGIN = 22
-ROW_HEIGHT = 28
-MAX_ROWS_PER_PAGE = 14
+ROW_HEIGHT = 20
+MAX_ROWS_PER_PAGE = 20
 DEFAULT_ABBL_LABELS = ["E", "G", "H", "M"]
 SPECIAL_END_DATE_LABELS = {"LAST COPY", "1 COPY REMAIN", "2 COPY REMAIN"}
 HAND_DELIVERY_LANGUAGES = ["HINDI", "ENGLISH", "GUJARATI", "MARATHI"]
@@ -49,7 +49,7 @@ CENTER_LISTING_EXCLUDED_TRANSPORTS = [
     {"condition": "AND", "operator": "not_equals", "value": f"POST,{OS_TRANSPORT_FILTER}"},
 ]
 HAND_DELIVERY_ROWS_PER_PAGE = 14
-COURIER_SUMMARY_ROWS_PER_PAGE = 15
+COURIER_SUMMARY_ROWS_PER_PAGE = 16
 POST_SUMMARY_ROWS_PER_PAGE = 15
 OS_SUMMARY_ROWS_PER_PAGE = 15
 LABELS_PER_PAGE = 18
@@ -660,6 +660,7 @@ def draw_wrapped_text(
     size: int = 8,
     bold: bool = False,
     max_lines: int = 2,
+    line_gap: int = 9,
 ) -> None:
     words = clean_text(text_value).split()
     lines: list[str] = []
@@ -679,7 +680,7 @@ def draw_wrapped_text(
         lines.append(current)
 
     for index, line in enumerate(lines[:max_lines]):
-        draw_text(pdf, x, y - (index * 9), line, size=size, bold=bold)
+        draw_text(pdf, x, y - (index * line_gap), line, size=size, bold=bold)
 
 
 def draw_center_page(
@@ -783,10 +784,20 @@ def draw_center_page(
         expiry_date = parse_date_value(row.get("Sub_ExpDate"))
         end_date_text = format_end_date(expiry_date, cutoff_date)
         phone_no, mobile_no = contact_values(row)
-        draw_text(pdf, x_positions[0] + col_widths[0] - 6, y - 9, str(row_index), size=9, bold=True, align="right")
-        draw_text(pdf, x_positions[1] + 4, y - 9, clean_text(row.get("Subscription_No")), size=9, bold=True)
-        draw_text(pdf, x_positions[2] + 4, y - 9, clean_text(row.get("Language")), size=9, bold=True)
-        draw_wrapped_text(pdf, x_positions[3] + 4, y - 9, subscriber_name(row), col_widths[3] - 8, size=9, bold=True)
+        draw_text(pdf, x_positions[0] + col_widths[0] - 6, y - 5, str(row_index), size=8, bold=True, align="right")
+        draw_text(pdf, x_positions[1] + 4, y - 5, clean_text(row.get("Subscription_No")), size=8, bold=True)
+        draw_text(pdf, x_positions[2] + 4, y - 5, clean_text(row.get("Language")), size=8, bold=True)
+        draw_wrapped_text(
+            pdf,
+            x_positions[3] + 4,
+            y - 1,
+            subscriber_name(row),
+            col_widths[3] - 8,
+            size=8,
+            bold=True,
+            max_lines=2,
+            line_gap=8,
+        )
         if end_date_text in SPECIAL_END_DATE_LABELS:
             pdf.setDash()
             pdf.setFillColor(colors.lightgrey)
@@ -797,14 +808,14 @@ def draw_center_page(
         draw_text(
             pdf,
             x_positions[4] + col_widths[4] / 2,
-            y - 9,
+            y - 5,
             end_date_text,
-            size=9,
+            size=8,
             bold=True,
             align="center",
         )
-        draw_text(pdf, x_positions[5] + 4, y - 9, phone_no, size=9, bold=True)
-        draw_text(pdf, x_positions[6] + 4, y - 9, mobile_no, size=9, bold=True)
+        draw_text(pdf, x_positions[5] + 4, y - 5, phone_no, size=8, bold=True)
+        draw_text(pdf, x_positions[6] + 4, y - 5, mobile_no, size=8, bold=True)
         y -= ROW_HEIGHT
 
     pdf.line(x_left, y + 8, x_right, y + 8)
@@ -1271,7 +1282,7 @@ def draw_courier_summary_page(
         x_positions.append(x_positions[-1] + width)
 
     header_height = 30
-    row_height = 27
+    row_height = 25
     y = table_top
 
     pdf.setLineWidth(0.45)
